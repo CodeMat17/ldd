@@ -17,6 +17,7 @@ import type * as lib_password from "../lib/password.js";
 import type * as licences from "../licences.js";
 import type * as seed from "../seed.js";
 import type * as users from "../users.js";
+import type * as verify from "../verify.js";
 
 import type {
   ApiFromModules,
@@ -34,6 +35,7 @@ declare const fullApi: ApiFromModules<{
   licences: typeof licences;
   seed: typeof seed;
   users: typeof users;
+  verify: typeof verify;
 }>;
 
 /**

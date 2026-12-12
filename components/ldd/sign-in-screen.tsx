@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConvexAuth } from "convex/react";
 import { useSignInWithUsernamePassword } from "@convex-dev/auth/methods/username-password/react";
@@ -201,6 +202,13 @@ export function SignInScreen() {
             </form>
             <p className="mt-6 text-[13px] text-muted-foreground">
               No account? Ask a super admin to set one up for you.
+            </p>
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              Checking a licence?{" "}
+              <Link href="/verify" className="font-bold text-foreground underline-offset-4 hover:underline">
+                Look it up without signing in
+              </Link>
+              .
             </p>
           </motion.div>
         </div>
