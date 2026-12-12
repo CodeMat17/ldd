@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
+import type { FunctionReturnType } from "convex/server";
+import { startOfDay } from "date-fns";
 import { toast } from "sonner";
 import {
   ArrowLeftRight,
@@ -14,6 +16,7 @@ import {
   Lock,
   Pencil,
   RefreshCw,
+  Undo2,
   Save,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -46,6 +49,7 @@ import {
 } from "./registration-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -74,6 +78,8 @@ const VERB: Record<string, string> = {
   submitted: "Submitted for approval",
   approved: "Approved",
   revoked: "Revoked",
+  reinstated: "Revocation undone",
+  renewalUndone: "Renewal undone",
   updated: "Particulars updated",
   screensChanged: "Screens changed",
   screenChangeEdited: "Screen change corrected",
@@ -177,14 +183,28 @@ function changeDateLimits(rows: ScreenChangeRow[], editing?: ScreenChangeRow) {
   return { earliest: rows[i + 1]?.effectiveAt, latest: rows[i - 1]?.effectiveAt };
 }
 
-type Confirm = "renew" | "revoke" | "approve" | "deleteChange" | null;
+type Confirm = "renew" | "undoRenewal" | "revoke" | "reinstate" | "approve" | "deleteChange" | null;
+
+type RenewalRow = NonNullable<NonNullable<FunctionReturnType<typeof api.licences.get>>["renewals"]>[number];
 
 const CONFIRM_LABEL: Record<Exclude<Confirm, null>, string> = {
-  renew: "Renew licence",
+  renew: "Mark as renewed",
+  undoRenewal: "Undo renewal",
   revoke: "Revoke licence",
+  reinstate: "Undo revocation",
   approve: "Approve licence",
   deleteChange: "Delete screen change",
 };
+
+/** Must match the minimum in convex/licences.ts revoke. */
+const MIN_REASON = 5;
+
+/** The new expiry date, worked out as the server does it. */
+function renewalExpiry(expiresAt: number, start: Date | undefined) {
+  const now = Date.now();
+  if (expiresAt >= now) return expiresAt + LICENCE_TERM_MS;
+  return Math.max(start?.getTime() ?? now, expiresAt) + LICENCE_TERM_MS;
+}
 
 export function LicenceDetail({
   id,
@@ -197,6 +217,11 @@ export function LicenceDetail({
   const me = useQuery(api.users.me);
   const renew = useMutation(api.licences.renew);
   const revoke = useMutation(api.licences.revoke);
+  const reinstate = useMutation(api.licences.reinstate);
+  const undoRenewal = useMutation(api.licences.undoRenewal);
+  const [undoTarget, setUndoTarget] = useState<RenewalRow | null>(null);
+  /** When the open confirmation was opened: "today" for its date limits. */
+  const [openedAt, setOpenedAt] = useState(0);
   const approve = useMutation(api.licences.approve);
   const update = useMutation(api.licences.update);
   const deleteChange = useMutation(api.licences.deleteScreenChange);
@@ -206,6 +231,10 @@ export function LicenceDetail({
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [startsAt, setStartsAt] = useState<Date | undefined>(undefined);
+  const [paymentRef, setPaymentRef] = useState("");
+  const [reason, setReason] = useState("");
+  const [reasonTouched, setReasonTouched] = useState(false);
+  const [note, setNote] = useState("");
   /** The registration and particulars being edited, or null when viewing. */
   const [editing, setEditing] = useState<{
     registration: RegistrationForm;
@@ -292,13 +321,28 @@ export function LicenceDetail({
     setBusy(true);
     try {
       if (kind === "renew") {
-        const exp = await renew({ id: l._id });
+        const exp = await renew({
+          id: l._id,
+          paymentRef: paymentRef.trim() || undefined,
+          startsAt: l.daysLeft < 0 ? startsAt?.getTime() : undefined,
+        });
         toast.success("Licence renewed", { description: `${l.holder} now runs to ${formatDate(exp)}.` });
+      } else if (kind === "undoRenewal") {
+        if (!undoTarget) return;
+        const exp = await undoRenewal({ renewalId: undoTarget._id });
+        toast.success("Renewal undone", { description: `${l.holder} expires on ${formatDate(exp)} again.` });
+      } else if (kind === "reinstate") {
+        const status = await reinstate({ id: l._id, note: note.trim() || undefined });
+        toast.success("Revocation undone", {
+          description: status === "pending" ? `${l.holder} is awaiting approval again.` : `${l.holder} is active again.`,
+        });
       } else if (kind === "deleteChange") {
         if (deleteTarget) await deleteChange({ changeId: deleteTarget._id });
         toast.success("Screen change deleted", { description: l.holder });
       } else if (kind === "revoke") {
-        await revoke({ id: l._id });
+        setReasonTouched(true);
+        if (reason.trim().length < MIN_REASON) return;
+        await revoke({ id: l._id, reason });
         toast.success("Licence revoked", { description: l.holder });
       } else {
         await approve({ id: l._id, startsAt: startsAt?.getTime() });
@@ -312,7 +356,15 @@ export function LicenceDetail({
     }
   }
 
-  const [renewTo, setRenewTo] = useState(0);
+  function ask(kind: Exclude<Confirm, null>) {
+    setPaymentRef("");
+    setReason("");
+    setReasonTouched(false);
+    setNote("");
+    setStartsAt(new Date());
+    setOpenedAt(Date.now());
+    setConfirm(kind);
+  }
 
   const footer = editing ? (
     <>
@@ -343,31 +395,28 @@ export function LicenceDetail({
       >
         <Pencil /> Edit details
       </Button>
+      {l.status === "revoked" && isAdmin && (
+        <Button className="flex-auto" onClick={() => ask("reinstate")}>
+          <Undo2 /> Undo revocation
+        </Button>
+      )}
       {l.status !== "revoked" && (
       <>
         {isAdmin && (
-          <Button variant="outline" className="flex-auto text-destructive" onClick={() => setConfirm("revoke")}>
+          <Button variant="outline" className="flex-auto text-destructive" onClick={() => ask("revoke")}>
             <Ban /> Revoke
           </Button>
         )}
-        {l.status === "active" && (
-          <Button
-            className="flex-auto"
-            onClick={() => {
-              setRenewTo(Math.max(Date.now(), l.expiresAt) + LICENCE_TERM_MS);
-              setConfirm("renew");
-            }}
-          >
-            <RefreshCw /> Renew licence
+        {/* Renewal is marked by an administrator once the fee has been paid. */}
+        {l.status === "active" && isAdmin && (
+          <Button className="flex-auto" onClick={() => ask("renew")}>
+            <RefreshCw /> Mark as renewed
           </Button>
         )}
         {l.status === "pending" && isAdmin && (
           <Button
             className="flex-auto"
-            onClick={() => {
-              setStartsAt(new Date());
-              setConfirm("approve");
-            }}
+            onClick={() => ask("approve")}
           >
             <CheckCircle2 /> Approve
           </Button>
@@ -464,6 +513,24 @@ export function LicenceDetail({
                 </span>
               )}
             </div>
+
+            {l.status === "revoked" && (
+              <section className="space-y-1.5 rounded-xl border border-dashed p-4" aria-label="Revocation">
+                <p className="micro flex items-center gap-1.5">
+                  <Ban className="size-3.5" aria-hidden /> Revoked
+                </p>
+                {l.revocation ? (
+                  <>
+                    <p className="text-[15px] font-semibold whitespace-pre-line">{l.revocation.reason}</p>
+                    <p className="text-[13px] font-semibold text-muted-foreground tabular-nums">
+                      {l.revocation.by} · {formatDateTime(l.revocation.at)}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[14px] text-muted-foreground">No reason was recorded for this revocation.</p>
+                )}
+              </section>
+            )}
 
             <section className="space-y-3">
               <p className="micro">Registration</p>
@@ -605,6 +672,51 @@ export function LicenceDetail({
               <Field label="Remarks">{dash(l.remarks)}</Field>
             </dl>
 
+            {/* Renewals and payment references: administrators only (the server sends null to staff). */}
+            {data.renewals && data.renewals.length > 0 && (
+              <section>
+                <p className="micro border-b pb-2">Renewals</p>
+                <ol className="divide-y">
+                  {data.renewals.map((r) => (
+                    <li key={r._id} className="space-y-1 py-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="text-[14px] font-bold tabular-nums">
+                          {formatDate(r.startsAt)} → {formatDate(r.expiresAt)}
+                        </span>
+                        <span className="text-[12px] font-semibold text-muted-foreground tabular-nums">
+                          {r.actor} · {formatDateTime(r.at)}
+                        </span>
+                      </div>
+                      <p className="text-[13px] font-semibold text-muted-foreground">
+                        Payment ref:{" "}
+                        {r.paymentRef ? (
+                          <span className="text-foreground tabular-nums">{r.paymentRef}</span>
+                        ) : (
+                          "not recorded"
+                        )}
+                      </p>
+                      {r.canUndo && (
+                        <div className="pt-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-destructive"
+                            onClick={() => {
+                              setUndoTarget(r);
+                              setOpenedAt(Date.now());
+                              setConfirm("undoRenewal");
+                            }}
+                          >
+                            <Undo2 /> Undo renewal
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
             {/* The audit trail: super admins only (the server sends null to everyone else). */}
             {data.history && (
             <div>
@@ -617,6 +729,9 @@ export function LicenceDetail({
                     <li key={h._id} className="flex items-baseline justify-between gap-3 py-2.5">
                       <span className="min-w-0 text-[14px] font-bold">
                         {VERB[h.kind]}
+                        {h.undoneAt !== undefined && (
+                          <span className="font-semibold text-muted-foreground"> · undone {formatDate(h.undoneAt)}</span>
+                        )}
                         {h.fields && h.fields.length > 0 && (
                           <span className="block text-[12px] font-semibold text-muted-foreground">
                             {h.fields.join(", ")}
@@ -665,13 +780,30 @@ export function LicenceDetail({
             <AlertDialogDescription>
               {confirm === "renew" && l && (
                 <>
-                  {l.holder} will be renewed for one year, to <strong className="text-foreground">{formatDate(renewTo)}</strong>.
+                  Confirm that the renewal fee has been paid. {l.holder} will be renewed for one year, to{" "}
+                  <strong className="text-foreground tabular-nums">{formatDate(renewalExpiry(l.expiresAt, startsAt))}</strong>.
+                  {l.daysLeft < 0 && <> It expired on {formatDate(l.expiresAt)}, so the new year runs from the start date.</>}
                 </>
               )}
               {confirm === "revoke" && l && (
                 <>
-                  {l.holder} ({showLicenceNo(l.licenceNo)}) will be marked as revoked and removed from the health figures.{" "}
-                  {isSuper ? "This is recorded in the audit trail." : "This is recorded, and super admins can review it."}
+                  {l.holder} ({showLicenceNo(l.licenceNo)}) will be marked as revoked and removed from the health figures.
+                  An administrator can undo this later.
+                </>
+              )}
+              {confirm === "undoRenewal" && l && undoTarget && (
+                <>
+                  The renewal marked by {undoTarget.actor} on {formatDate(undoTarget.at)} will be removed, and{" "}
+                  {l.holder}&apos;s expiry date goes back to{" "}
+                  <strong className="text-foreground tabular-nums">{formatDate(undoTarget.previousExpiresAt)}</strong>.
+                  {undoTarget.previousExpiresAt < openedAt && " It will show as expired again."} This is recorded in the
+                  activity log.
+                </>
+              )}
+              {confirm === "reinstate" && l && (
+                <>
+                  {l.holder} ({showLicenceNo(l.licenceNo)}) goes back to the status it had before it was revoked. Its dates
+                  stay as they were{l.daysLeft < 0 ? `, so it will show as expired since ${formatDate(l.expiresAt)}` : ""}.
                 </>
               )}
               {confirm === "approve" && l && <>The licence runs for one year from the start date.</>}
@@ -699,10 +831,74 @@ export function LicenceDetail({
               <DatePicker id="starts" value={startsAt} onChange={setStartsAt} label="Start date" />
             </div>
           )}
+          {confirm === "renew" && l && (
+            <div className="space-y-4">
+              {l.daysLeft < 0 && (
+                <div className="space-y-2">
+                  <Label htmlFor="renew-start">
+                    <CalendarClock className="size-4" /> Renewal starts
+                  </Label>
+                  <DatePicker
+                    id="renew-start"
+                    value={startsAt}
+                    onChange={setStartsAt}
+                    label="Renewal starts"
+                    min={startOfDay(l.expiresAt)}
+                    max={startOfDay(openedAt)}
+                  />
+                  <p className="text-[13px] text-muted-foreground">
+                    Usually the date the fee was paid: between {formatDate(l.expiresAt)}, when it expired, and today.
+                  </p>
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="payment-ref">Payment receipt or reference (optional)</Label>
+                <Input
+                  id="payment-ref"
+                  value={paymentRef}
+                  onChange={(e) => setPaymentRef(e.target.value)}
+                  placeholder="e.g. Remita RRR or receipt no."
+                  autoComplete="off"
+                  maxLength={100}
+                />
+              </div>
+            </div>
+          )}
+          {confirm === "revoke" && (
+            <div className="space-y-2">
+              <Label htmlFor="revoke-reason">Reason for revoking</Label>
+              <Textarea
+                id="revoke-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                onBlur={() => setReasonTouched(true)}
+                rows={3}
+                aria-invalid={reasonTouched && reason.trim().length < MIN_REASON}
+                placeholder="e.g. Premises closed; licence surrendered by the holder"
+              />
+              {reasonTouched && reason.trim().length < MIN_REASON && (
+                <p className="text-[13px] font-semibold text-band-due30-fg" role="alert">
+                  Give the reason for revoking this licence.
+                </p>
+              )}
+            </div>
+          )}
+          {confirm === "reinstate" && (
+            <div className="space-y-2">
+              <Label htmlFor="reinstate-note">Note (optional)</Label>
+              <Textarea
+                id="reinstate-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="e.g. Revoked in error"
+              />
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant={confirm === "revoke" || confirm === "deleteChange" ? "destructive" : "default"}
+              variant={confirm === "revoke" || confirm === "deleteChange" || confirm === "undoRenewal" ? "destructive" : "default"}
               disabled={busy}
               onClick={() => confirm && run(confirm)}
             >

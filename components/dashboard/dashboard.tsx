@@ -182,6 +182,8 @@ const ACTIVITY_VERB: Record<string, string> = {
   submitted: "submitted for approval",
   approved: "approved",
   revoked: "revoked",
+  reinstated: "revocation undone",
+  renewalUndone: "renewal undone",
   updated: "particulars updated",
   screensChanged: "screens changed",
   screenChangeEdited: "screen change corrected",

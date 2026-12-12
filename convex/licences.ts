@@ -96,66 +96,100 @@ function withBand(l: Doc<"licences">, now: number) {
 }
 export type LicenceRow = ReturnType<typeof withBand>;
 
-export const list = query({
-  args: {
-    search: v.optional(v.string()),
-    zone: v.optional(zone),
-    category: v.optional(category),
-    bands: v.optional(
-      v.array(
-        v.union(
-          v.literal("valid"),
-          v.literal("due90"),
-          v.literal("due60"),
-          v.literal("due30"),
-          v.literal("expired"),
-          v.literal("pending"),
-        ),
+const listArgs = {
+  search: v.optional(v.string()),
+  zone: v.optional(zone),
+  category: v.optional(category),
+  bands: v.optional(
+    v.array(
+      v.union(
+        v.literal("valid"),
+        v.literal("due90"),
+        v.literal("due60"),
+        v.literal("due30"),
+        v.literal("expired"),
+        v.literal("pending"),
       ),
     ),
-    includeRevoked: v.optional(v.boolean()),
-  },
+  ),
+  /**
+   * Include revoked licences. On its own it lists only revoked licences;
+   * with `bands` it lists those bands and the revoked ones.
+   */
+  revoked: v.optional(v.boolean()),
+};
+type ListArgs = {
+  search?: string;
+  zone?: Doc<"licences">["zone"];
+  category?: Category;
+  bands?: Band[];
+  revoked?: boolean;
+};
+
+/** The licences matching the register filters, soonest expiry first (search results by relevance). */
+async function filteredRows(ctx: QueryCtx, args: ListArgs, limit: number) {
+  const now = Date.now();
+  const term = args.search?.trim();
+
+  let docs: Doc<"licences">[];
+  if (term) {
+    // Licence numbers are matched exactly; everything else goes to full-text search.
+    const byNo = await ctx.db
+      .query("licences")
+      .withIndex("by_licenceNo", (q) => q.eq("licenceNo", term.toUpperCase()))
+      .first();
+    docs = byNo
+      ? [byNo]
+      : await ctx.db
+          .query("licences")
+          .withSearchIndex("search_holder", (q) => {
+            const s = q.search("holder", term);
+            return args.zone ? s.eq("zone", args.zone) : s;
+          })
+          .take(Math.min(limit, 1000));
+  } else {
+    docs = await ctx.db.query("licences").withIndex("by_expiresAt").order("asc").collect();
+  }
+
+  const bandSet = args.bands?.length ? new Set<Band>(args.bands) : null;
+  const rows = [];
+  for (const d of docs) {
+    if (args.zone && d.zone !== args.zone) continue;
+    if (args.category && d.category !== args.category) continue;
+    const row = withBand(d, now);
+    if (d.status === "revoked") {
+      if (!args.revoked) continue;
+    } else if (bandSet) {
+      if (row.band === null || !bandSet.has(row.band)) continue;
+    } else if (args.revoked) {
+      continue; // "Revoked" alone shows only revoked licences.
+    }
+    rows.push(row);
+    if (rows.length >= limit) break;
+  }
+  return { rows, truncated: rows.length >= limit };
+}
+
+export const list = query({
+  args: listArgs,
   handler: async (ctx, args) => {
     await requireUser(ctx);
-    const now = Date.now();
-    const term = args.search?.trim();
+    return await filteredRows(ctx, args, LIST_LIMIT);
+  },
+});
 
-    let docs: Doc<"licences">[];
-    if (term) {
-      // Licence numbers are matched exactly; everything else goes to full-text search.
-      const byNo = await ctx.db
-        .query("licences")
-        .withIndex("by_licenceNo", (q) => q.eq("licenceNo", term.toUpperCase()))
-        .first();
-      docs = byNo
-        ? [byNo]
-        : await ctx.db
-            .query("licences")
-            .withSearchIndex("search_holder", (q) => {
-              const s = q.search("holder", term);
-              return args.zone ? s.eq("zone", args.zone) : s;
-            })
-            .take(LIST_LIMIT);
-    } else {
-      docs = await ctx.db
-        .query("licences")
-        .withIndex("by_expiresAt")
-        .order("asc")
-        .collect();
-    }
-
-    const bandSet = args.bands?.length ? new Set<Band>(args.bands) : null;
-    const rows = [];
-    for (const d of docs) {
-      if (args.zone && d.zone !== args.zone) continue;
-      if (args.category && d.category !== args.category) continue;
-      if (d.status === "revoked" && !args.includeRevoked) continue;
-      const row = withBand(d, now);
-      if (bandSet && (row.band === null || !bandSet.has(row.band))) continue;
-      rows.push(row);
-      if (rows.length >= LIST_LIMIT) break;
-    }
-    return { rows, truncated: rows.length >= LIST_LIMIT };
+/** Every licence matching the register filters, for download as Excel or CSV. Administrators only (it includes contact details). */
+export const exportRows = query({
+  args: listArgs,
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const { rows } = await filteredRows(ctx, args, 10_000);
+    return rows.map((r) => ({
+      ...r,
+      // The screens in force now: the latest change, or the declaration if there has been none.
+      screensNow: r.currentScreens ?? r.originalScreens,
+      seatsNow: r.currentScreens !== undefined ? r.currentSeats : r.originalSeats,
+    }));
   },
 });
 
@@ -176,7 +210,18 @@ export const get = query({
     const initial = initialOf(doc);
     // Newest first for display.
     const screenChanges = initial ? withBefore(initial, await changesOf(ctx, id)).reverse() : [];
-    return { licence: withBand(doc, Date.now()), history, screenChanges };
+    // Renewals and their payment references are for administrators. Newest first.
+    const renewals =
+      user.role === "admin"
+        ? (
+            await ctx.db
+              .query("renewals")
+              .withIndex("by_licence", (q) => q.eq("licenceId", id))
+              .order("desc")
+              .take(10)
+          ).map((r, i) => ({ ...r, canUndo: i === 0 && canUndoRenewal(doc, r) }))
+        : null;
+    return { licence: withBand(doc, Date.now()), history, screenChanges, renewals };
   },
 });
 
@@ -205,7 +250,7 @@ async function log(
   actor: string,
   fields?: string[],
 ) {
-  await ctx.db.insert("activity", {
+  return await ctx.db.insert("activity", {
     kind,
     licenceId: l._id,
     holder: l.holder,
@@ -278,19 +323,98 @@ export const approve = mutation({
   },
 });
 
-/** Renew for one year: from the current expiry date, or from today if it has lapsed. */
+/**
+ * Mark a licence renewed once the renewal fee has been paid. Administrators only.
+ * A licence still in force runs on for a year from its current expiry date.
+ * An expired licence is renewed directly, for a year from `startsAt` (default today, never
+ * before the day it expired).
+ */
 export const renew = mutation({
-  args: { id: v.id("licences") },
-  handler: async (ctx, { id }) => {
-    const user = await requireUser(ctx);
+  args: {
+    id: v.id("licences"),
+    /** Receipt or payment reference, kept in the audit trail. */
+    paymentRef: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { id, paymentRef, startsAt }) => {
+    const user = await requireAdmin(ctx);
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("Licence not found.");
-    if (l.status !== "active") throw new ConvexError("Only active licences can be renewed.");
+    if (l.status !== "active") {
+      throw new ConvexError(
+        l.status === "revoked"
+          ? "A revoked licence cannot be renewed. Undo the revocation first."
+          : "A pending licence must be approved, not renewed.",
+      );
+    }
     const now = Date.now();
-    const expiresAt = Math.max(now, l.expiresAt) + LICENCE_TERM_MS;
+    const expired = l.expiresAt < now;
+    let start = l.expiresAt;
+    if (expired) {
+      if (startsAt !== undefined && startsAt > now + DAY_MS) {
+        throw new ConvexError("The renewal cannot start in the future.");
+      }
+      // A date before the expiry (or earlier on the day it expired) starts the renewal at the expiry.
+      start = Math.max(startsAt ?? now, l.expiresAt);
+    }
+    const expiresAt = start + LICENCE_TERM_MS;
     await ctx.db.patch(id, { expiresAt, updatedAt: now });
-    await log(ctx, "renewed", l, actorName(user));
+    const ref = text(paymentRef);
+    if (ref && ref.length > 100) throw new ConvexError("The payment reference is too long.");
+    const activityId = await log(ctx, "renewed", l, actorName(user), [
+      `${fmtDate(start)} → ${fmtDate(expiresAt)}`,
+      ...(ref ? [`Payment ref: ${ref}`] : []),
+    ]);
+    await ctx.db.insert("renewals", {
+      licenceId: id,
+      previousExpiresAt: l.expiresAt,
+      startsAt: start,
+      expiresAt,
+      paymentRef: ref,
+      actor: actorName(user),
+      at: now,
+      activityId,
+    });
     return expiresAt;
+  },
+});
+
+/** A renewal can be undone only while it is the licence's latest and its expiry date is still the one it set. */
+function canUndoRenewal(l: Doc<"licences">, r: Doc<"renewals">) {
+  return l.status === "active" && l.expiresAt === r.expiresAt;
+}
+
+/** Undo the latest renewal (e.g. marked on the wrong licence): the previous expiry date comes back. Administrators only. */
+export const undoRenewal = mutation({
+  args: { renewalId: v.id("renewals") },
+  handler: async (ctx, { renewalId }) => {
+    const user = await requireAdmin(ctx);
+    const r = await ctx.db.get(renewalId);
+    if (!r) throw new ConvexError("This renewal has already been undone.");
+    const l = await ctx.db.get(r.licenceId);
+    if (!l) throw new ConvexError("Licence not found.");
+    const latest = await ctx.db
+      .query("renewals")
+      .withIndex("by_licence", (q) => q.eq("licenceId", l._id))
+      .order("desc")
+      .first();
+    if (latest?._id !== r._id) throw new ConvexError("Only the latest renewal can be undone.");
+    if (!canUndoRenewal(l, r)) {
+      throw new ConvexError(
+        l.status === "active"
+          ? "The expiry date has changed since this renewal, so it cannot be undone."
+          : "Only an active licence's renewal can be undone.",
+      );
+    }
+    const now = Date.now();
+    await ctx.db.patch(l._id, { expiresAt: r.previousExpiresAt, updatedAt: now });
+    await ctx.db.delete(r._id);
+    if (await ctx.db.get(r.activityId)) await ctx.db.patch(r.activityId, { undoneAt: now });
+    await log(ctx, "renewalUndone", l, actorName(user), [
+      `Renewal of ${fmtDate(r.at)} by ${r.actor} undone; expiry back to ${fmtDate(r.previousExpiresAt)}`,
+      ...(r.paymentRef ? [`Payment ref was: ${r.paymentRef}`] : []),
+    ]);
+    return r.previousExpiresAt;
   },
 });
 
@@ -604,15 +728,40 @@ export const deleteScreenChange = mutation({
   },
 });
 
+/** Revoke a licence, giving the reason. Administrators only. It can be undone with `reinstate`. */
 export const revoke = mutation({
-  args: { id: v.id("licences") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.id("licences"), reason: v.string() },
+  handler: async (ctx, { id, reason }) => {
     const user = await requireAdmin(ctx);
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("Licence not found.");
     if (l.status === "revoked") return;
-    await ctx.db.patch(id, { status: "revoked", updatedAt: Date.now() });
-    await log(ctx, "revoked", l, actorName(user));
+    const why = reason.trim();
+    if (why.length < 5) throw new ConvexError("Give the reason for revoking this licence.");
+    const now = Date.now();
+    await ctx.db.patch(id, {
+      status: "revoked",
+      revocation: { reason: why, at: now, by: actorName(user), previousStatus: l.status },
+      updatedAt: now,
+    });
+    await log(ctx, "revoked", l, actorName(user), [`Reason: ${show(why)}`]);
+  },
+});
+
+/** Undo a revocation: the licence goes back to the status it had, with its dates unchanged. */
+export const reinstate = mutation({
+  args: { id: v.id("licences"), note: v.optional(v.string()) },
+  handler: async (ctx, { id, note }) => {
+    const user = await requireAdmin(ctx);
+    const l = await ctx.db.get(id);
+    if (!l) throw new ConvexError("Licence not found.");
+    if (l.status !== "revoked") throw new ConvexError("This licence is not revoked.");
+    // Licences revoked before reasons were recorded: a pending application never got a term.
+    const status = l.revocation?.previousStatus ?? (l.expiresAt <= l.issuedAt ? "pending" : "active");
+    await ctx.db.patch(id, { status, revocation: undefined, updatedAt: Date.now() });
+    const n = text(note);
+    await log(ctx, "reinstated", l, actorName(user), n ? [`Note: ${show(n)}`] : undefined);
+    return status;
   },
 });
 

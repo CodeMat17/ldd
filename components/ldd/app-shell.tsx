@@ -19,6 +19,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -68,10 +69,12 @@ function UserMenu({ compact }: { compact?: boolean }) {
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side={compact ? "bottom" : "top"} className="min-w-52">
+        <DropdownMenuGroup>
         <DropdownMenuLabel>
           <span className="block text-[13px] font-bold text-foreground">{me?.name ?? "Signed in"}</span>
           <span className="text-[12px] capitalize">{me && (isSuperAdmin(me) ? "super admin" : me.role)}</span>
         </DropdownMenuLabel>
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {me?.role === "admin" && (
           <DropdownMenuItem onClick={() => router.push("/staff")}>

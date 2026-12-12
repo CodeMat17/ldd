@@ -74,7 +74,7 @@ export const overview = query({
       const idx = MONTHS - 1 - (thisMonth - monthKey(a.at));
       if (idx < 0 || idx >= MONTHS) continue;
       if (a.kind === "approved" || a.kind === "issued") monthly[idx].issued++;
-      if (a.kind === "renewed") monthly[idx].renewed++;
+      if (a.kind === "renewed" && a.undoneAt === undefined) monthly[idx].renewed++;
     }
 
     const activeCount = bands.valid + bands.due90 + bands.due60 + bands.due30 + bands.expired;

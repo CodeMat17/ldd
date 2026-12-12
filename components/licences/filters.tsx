@@ -16,9 +16,11 @@ export type Filters = {
   zone: Zone | "all";
   category: Category | "all";
   bands: Band[];
+  /** Include revoked licences (alone: only revoked ones). */
+  revoked: boolean;
 };
 
-export const EMPTY_FILTERS: Filters = { search: "", zone: "all", category: "all", bands: [] };
+export const EMPTY_FILTERS: Filters = { search: "", zone: "all", category: "all", bands: [], revoked: false };
 
 const zoneItems = { all: "All zones", ...Object.fromEntries(ZONES.map((z) => [z, z])) };
 const categoryItems = { all: "All categories", ...Object.fromEntries(CATEGORIES.map((c) => [c, c])) };
@@ -69,13 +71,34 @@ function BandToggles({
   value,
   onChange,
   allowed,
+  revoked,
+  onRevokedChange,
 }: {
   value: Band[];
   onChange: (v: Band[]) => void;
   allowed: readonly Band[];
+  revoked: boolean;
+  /** Omit to hide the Revoked toggle. */
+  onRevokedChange?: (on: boolean) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+      {onRevokedChange && (
+        <button
+          type="button"
+          aria-pressed={revoked}
+          onClick={() => onRevokedChange(!revoked)}
+          className={cn(
+            "order-last inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold transition-colors md:h-8",
+            revoked
+              ? "border-transparent bg-surface-2 text-foreground line-through decoration-muted-foreground"
+              : "bg-surface text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground" />
+          Revoked
+        </button>
+      )}
       {allowed.map((b) => {
         const on = value.includes(b);
         const meta = BAND_META[b];
@@ -103,15 +126,29 @@ export function FilterBar({
   filters,
   onChange,
   allowedBands = BANDS,
+  allowRevoked = false,
 }: {
   filters: Filters;
   onChange: (f: Filters) => void;
   allowedBands?: readonly Band[];
+  /** Offer a Revoked toggle (revoked licences are hidden otherwise). */
+  allowRevoked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const activeCount =
-    (filters.zone !== "all" ? 1 : 0) + (filters.category !== "all" ? 1 : 0) + (filters.bands.length ? 1 : 0);
+    (filters.zone !== "all" ? 1 : 0) +
+    (filters.category !== "all" ? 1 : 0) +
+    (filters.bands.length || filters.revoked ? 1 : 0);
   const showBands = allowedBands.length > 1;
+  const toggles = (
+    <BandToggles
+      value={filters.bands}
+      allowed={allowedBands}
+      onChange={(bands) => onChange({ ...filters, bands })}
+      revoked={filters.revoked}
+      onRevokedChange={allowRevoked ? (revoked) => onChange({ ...filters, revoked }) : undefined}
+    />
+  );
 
   const search = (
     <div className="relative flex-1 md:max-w-sm">
@@ -157,7 +194,7 @@ export function FilterBar({
               {showBands && (
                 <div className="space-y-2">
                   <p className="micro">Status</p>
-                  <BandToggles value={filters.bands} allowed={allowedBands} onChange={(bands) => onChange({ ...filters, bands })} />
+                  {toggles}
                 </div>
               )}
             </div>
@@ -186,7 +223,7 @@ export function FilterBar({
       </div>
       {showBands && (
         <div className="hidden md:block">
-          <BandToggles value={filters.bands} allowed={allowedBands} onChange={(bands) => onChange({ ...filters, bands })} />
+          {toggles}
         </div>
       )}
     </div>

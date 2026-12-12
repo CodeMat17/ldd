@@ -284,6 +284,22 @@ export const grantSuperAdmin = internalMutation({
   },
 });
 
+/**
+ * Issue a new 24-hour temporary password from the CLI, e.g. when the first
+ * super admin's password is lost and nobody can sign in to reset it:
+ *   npx convex run users:resetPasswordFromCli '{"username":"..."}' --prod
+ */
+export const resetPasswordFromCli = internalMutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
+      username: username.trim().toLowerCase(),
+    });
+    if (userId === null) throw new ConvexError("No account has that username.");
+    return await issueTempPassword(ctx, userId as Id<"users">);
+  },
+});
+
 /** Deactivated accounts are blocked at sign-in and in every function. */
 export const setDisabled = mutation({
   args: { userId: v.id("users"), disabled: v.boolean() },

@@ -19,22 +19,30 @@ export function DatePicker({
   onChange,
   placeholder = "Choose a date",
   label = "Choose a date",
+  min,
+  max,
 }: {
   id?: string;
   value: Date | undefined;
   onChange: (d: Date | undefined) => void;
   placeholder?: string;
   label?: string;
+  /** Earliest day that can be chosen. */
+  min?: Date;
+  /** Latest day that can be chosen. */
+  max?: Date;
 }) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
+  const disabled = [...(min ? [{ before: min }] : []), ...(max ? [{ after: max }] : [])];
 
   const calendar = (
     <Calendar
       mode="single"
       captionLayout="dropdown"
-      startMonth={START}
-      endMonth={END}
+      startMonth={min && min > START ? min : START}
+      endMonth={max && max < END ? max : END}
+      disabled={disabled.length ? disabled : undefined}
       defaultMonth={value}
       selected={value}
       onSelect={(d) => {

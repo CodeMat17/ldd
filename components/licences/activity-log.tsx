@@ -18,6 +18,8 @@ const KIND: Record<string, { label: string; cls: string }> = {
   renewed: { label: "Renewed", cls: "band-bg-valid text-band-valid-fg" },
   submitted: { label: "Submitted", cls: "band-bg-pending text-band-pending-fg" },
   revoked: { label: "Revoked", cls: "band-bg-expired text-band-expired-fg" },
+  reinstated: { label: "Revocation undone", cls: "band-bg-valid text-band-valid-fg" },
+  renewalUndone: { label: "Renewal undone", cls: "band-bg-expired text-band-expired-fg" },
   updated: { label: "Updated", cls: "bg-muted text-muted-foreground" },
   screensChanged: { label: "Screens changed", cls: "band-bg-pending text-band-pending-fg" },
   screenChangeEdited: { label: "Screen change corrected", cls: "bg-muted text-muted-foreground" },
@@ -89,7 +91,7 @@ export function ActivityLog() {
                   <p className="mt-1 text-[13px] font-semibold text-muted-foreground tabular-nums">
                     {showLicenceNo(a.licenceNo)} · {a.zone}
                   </p>
-                  <Details fields={a.fields} />
+                  <Details fields={a.undoneAt !== undefined ? [...(a.fields ?? []), `Undone ${formatDateTime(a.undoneAt)}`] : a.fields} />
                   <p className="mt-1 text-[12px] font-semibold text-muted-foreground tabular-nums">
                     {a.actor} · {timeAgo(a.at)} · {formatDateTime(a.at)}
                   </p>
@@ -116,7 +118,7 @@ export function ActivityLog() {
                       </TableCell>
                       <TableCell className="max-w-85 whitespace-normal">
                         <Kind kind={a.kind} />
-                        <Details fields={a.fields} />
+                        <Details fields={a.undoneAt !== undefined ? [...(a.fields ?? []), `Undone ${formatDateTime(a.undoneAt)}`] : a.fields} />
                       </TableCell>
                       <TableCell className="max-w-[280px]">
                         <span className="block truncate font-bold">{a.holder}</span>

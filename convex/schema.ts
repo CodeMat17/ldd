@@ -81,6 +81,16 @@ export default defineSchema({
     issuedAt: v.number(),
     expiresAt: v.number(),
     status: licenceStatus,
+    /** Set while the licence is revoked; cleared when the revocation is undone. */
+    revocation: v.optional(
+      v.object({
+        reason: v.string(),
+        at: v.number(),
+        by: v.string(),
+        /** The status the licence goes back to if the revocation is undone. */
+        previousStatus: v.union(v.literal("active"), v.literal("pending")),
+      }),
+    ),
     updatedAt: v.number(),
   })
     .index("by_licenceNo", ["licenceNo"])
@@ -97,6 +107,8 @@ export default defineSchema({
       v.literal("submitted"),
       v.literal("approved"),
       v.literal("revoked"),
+      v.literal("reinstated"),
+      v.literal("renewalUndone"),
       v.literal("updated"),
       v.literal("screensChanged"),
       v.literal("screenChangeEdited"),
@@ -110,6 +122,8 @@ export default defineSchema({
     at: v.number(),
     /** For "updated": labels of the particulars that changed. */
     fields: v.optional(v.array(v.string())),
+    /** For "renewed": set when the renewal was later undone, so it is not counted. */
+    undoneAt: v.optional(v.number()),
   })
     .index("by_at", ["at"])
     .index("by_licence", ["licenceId", "at"]),
@@ -127,4 +141,18 @@ export default defineSchema({
     actor: v.string(),
     at: v.number(),
   }).index("by_licence", ["licenceId", "effectiveAt"]),
+
+  /** Renewals marked by administrators once the fee was paid. Undoing one deletes it (the activity log keeps it). */
+  renewals: defineTable({
+    licenceId: v.id("licences"),
+    /** The expiry date before this renewal, restored if it is undone. */
+    previousExpiresAt: v.number(),
+    startsAt: v.number(),
+    expiresAt: v.number(),
+    paymentRef: v.optional(v.string()),
+    actor: v.string(),
+    at: v.number(),
+    /** The "renewed" activity entry, marked as undone if the renewal is undone. */
+    activityId: v.id("activity"),
+  }).index("by_licence", ["licenceId", "at"]),
 });

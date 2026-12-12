@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useReducedMotion } from "framer-motion";
-import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis, Tooltip } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis, YAxis, Tooltip } from "recharts";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { ZONE_COLOR } from "@/lib/bands";
 import { formatMonth } from "@/lib/format";
@@ -52,6 +52,12 @@ export function MonthlyChart({ data }: { data: { month: number; issued: number; 
   );
 }
 
+/** One decimal under 10% so small zones stay distinguishable; "<0.1%" for slivers. */
+function formatPct(v: number) {
+  if (v > 0 && v < 0.1) return "<0.1%";
+  return `${v.toFixed(v < 10 ? 1 : 0)}%`;
+}
+
 const zoneConfig = { total: { label: "Licences" } } satisfies ChartConfig;
 
 export function ZoneChart({
@@ -60,10 +66,13 @@ export function ZoneChart({
   data: { zone: string; total: number; current: number; attention: number }[];
 }) {
   const anim = useFirstMountAnimation();
-  const rows = [...data].sort((a, b) => b.total - a.total);
+  const sum = data.reduce((n, d) => n + d.total, 0);
+  const rows = [...data]
+    .sort((a, b) => b.total - a.total)
+    .map((d) => ({ ...d, pct: sum ? (d.total / sum) * 100 : 0 }));
   return (
     <ChartContainer config={zoneConfig} className="block aspect-auto h-[260px] w-full md:h-[296px]">
-      <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 12, top: 0, bottom: 0 }}>
+      <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 52, top: 0, bottom: 0 }}>
         <XAxis type="number" hide allowDecimals={false} />
         <YAxis
           type="category"
@@ -96,6 +105,15 @@ export function ZoneChart({
           {rows.map((r) => (
             <Cell key={r.zone} fill={ZONE_COLOR[r.zone]} />
           ))}
+          <LabelList
+            dataKey="pct"
+            position="right"
+            offset={8}
+            formatter={(v: unknown) => formatPct(Number(v))}
+            fill="var(--foreground)"
+            fontSize={12}
+            fontWeight={700}
+          />
         </Bar>
       </BarChart>
     </ChartContainer>

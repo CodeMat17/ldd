@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { EMPTY_FILTERS, FilterBar, type Filters } from "./filters";
 import { LicenceDetail } from "./licence-detail";
 import { NewLicence } from "./new-licence";
+import { ExportMenu } from "./export-menu";
 
 function ExpiryCell({ row }: { row: LicenceRow }) {
   if (row.status === "pending") return <span className="text-muted-foreground">Awaiting approval</span>;
@@ -136,14 +137,18 @@ export function LicenceRegister({
   const limited = allowedBands.length < BANDS.length;
   const bands = filters.bands.length ? filters.bands : limited ? [...allowedBands] : undefined;
 
-  const result = useQuery(api.licences.list, {
+  const args = {
     search: search.trim() || undefined,
     zone: filters.zone === "all" ? undefined : filters.zone,
     category: filters.category === "all" ? undefined : filters.category,
     bands,
-  });
+    revoked: !limited && filters.revoked ? true : undefined,
+  };
+  const result = useQuery(api.licences.list, args);
+  const me = useQuery(api.users.me);
 
-  const filtered = filters.search || filters.zone !== "all" || filters.category !== "all" || filters.bands.length > 0;
+  const filtered =
+    filters.search || filters.zone !== "all" || filters.category !== "all" || filters.bands.length > 0 || filters.revoked;
 
   return (
     <Stagger className="space-y-5 md:space-y-6">
@@ -163,7 +168,7 @@ export function LicenceRegister({
       </Item>
 
       <Item index={1}>
-        <FilterBar filters={filters} onChange={setFilters} allowedBands={allowedBands} />
+        <FilterBar filters={filters} onChange={setFilters} allowedBands={allowedBands} allowRevoked={!limited} />
       </Item>
 
       <Item index={2}>
@@ -189,11 +194,14 @@ export function LicenceRegister({
           </div>
         ) : (
           <>
-            <p className="mb-3 text-[13px] font-semibold text-muted-foreground tabular-nums">
-              {formatNumber(result.rows.length)}
-              {result.truncated ? "+" : ""} {result.rows.length === 1 ? "licence" : "licences"}
-              {result.truncated && " · refine the filters to see the rest"}
-            </p>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="text-[13px] font-semibold text-muted-foreground tabular-nums">
+                {formatNumber(result.rows.length)}
+                {result.truncated ? "+" : ""} {result.rows.length === 1 ? "licence" : "licences"}
+                {result.truncated && " · refine the filters to see the rest, or export them all"}
+              </p>
+              {me?.role === "admin" && <ExportMenu args={args} fileStem={`NFVCB ${eyebrow.toLowerCase()}`} />}
+            </div>
             <ul className="space-y-2 md:hidden">
               {result.rows.map((r) => (
                 <MobileCard key={r._id} row={r} onOpen={() => setOpenId(r._id)} />
