@@ -153,9 +153,30 @@ export function licenceNoError(no: string): string | null {
 /** How a licence number is shown; some licences have none recorded yet. */
 export const showLicenceNo = (no: string | undefined) => no ?? "No licence number";
 
-/** Only a super admin can change a licence number once it is recorded. */
-export function isSuperAdmin(u: { role: "admin" | "staff"; superAdmin?: boolean } | null | undefined) {
-  return u?.role === "admin" && u.superAdmin === true;
+type RoleHolder = { role: "admin" | "staff"; superAdmin?: boolean; systemAdmin?: boolean } | null | undefined;
+
+/**
+ * The top level: can do everything a super admin can, and is the only one who can
+ * make or remove super admins. System administrators are created from the CLI only.
+ */
+export function isSystemAdmin(u: RoleHolder) {
+  return u?.role === "admin" && u.systemAdmin === true;
+}
+
+/**
+ * Super admins (and system administrators) can change a licence number once it is
+ * recorded, create accounts and see the audit trail.
+ */
+export function isSuperAdmin(u: RoleHolder) {
+  return u?.role === "admin" && (u.superAdmin === true || u.systemAdmin === true);
+}
+
+/** How a user's access level is named in the app. */
+export function roleLabel(u: RoleHolder) {
+  if (!u) return "";
+  if (isSystemAdmin(u)) return "System administrator";
+  if (isSuperAdmin(u)) return "Super admin";
+  return u.role === "admin" ? "Administrator" : "Staff";
 }
 
 export const STATES_BY_ZONE: Record<Zone, readonly string[]> = {

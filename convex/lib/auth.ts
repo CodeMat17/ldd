@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { isSuperAdmin } from "./domain";
+import { isSuperAdmin, isSystemAdmin } from "./domain";
 
 /** The signed-in, active user, whatever the state of their password. */
 export async function requireAccount(ctx: QueryCtx): Promise<Doc<"users">> {
@@ -35,6 +35,14 @@ export async function requireSuperAdmin(ctx: QueryCtx): Promise<Doc<"users">> {
   const user = await requireUser(ctx);
   if (!isSuperAdmin(user)) {
     throw new ConvexError("Only a super admin can do this.");
+  }
+  return user;
+}
+
+export async function requireSystemAdmin(ctx: QueryCtx): Promise<Doc<"users">> {
+  const user = await requireUser(ctx);
+  if (!isSystemAdmin(user)) {
+    throw new ConvexError("Only a system administrator can do this.");
   }
   return user;
 }

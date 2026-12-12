@@ -62,6 +62,6 @@ yarn deploy    # build and deploy (runs `wrangler login` the first time)
 
 - Deploy the backend to production with `npx convex deploy`. Use that deployment's URL for `NEXT_PUBLIC_CONVEX_URL`.
 - Copy any environment variables from the dev deployment to production. `npx convex env list` shows them.
-- Create the first account on production with `users:createSuperAdmin`.
+- Create the first account on production with `npx convex run users:createSystemAdmin '{"name":"Full Name","username":"jdoe"}' --prod`. System administrators are created only from the CLI; `users:grantSystemAdmin` and `users:revokeSystemAdmin` (both take `{"username":"..."}`) promote or demote an existing account.
 
 > Cache Components (`cacheComponents`) is turned off: OpenNext on Cloudflare does not support it yet, and pages hang in the Worker when it is on.

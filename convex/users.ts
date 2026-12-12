@@ -3,8 +3,8 @@ import { internalMutation, mutation, query, type MutationCtx } from "./_generate
 import { components } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireAccount, requireAdmin, requireSuperAdmin } from "./lib/auth";
-import { isSuperAdmin } from "./lib/domain";
+import { requireAccount, requireAdmin, requireSuperAdmin, requireSystemAdmin } from "./lib/auth";
+import { isSuperAdmin, isSystemAdmin } from "./lib/domain";
 import {
   MIN_PASSWORD_LENGTH,
   TEMP_PASSWORD_TTL_MS,
@@ -134,6 +134,7 @@ export const listStaff = query({
         username: await ctx.runQuery(components.authUsername.public.getUsername, { userId: u._id }),
         role: u.role,
         superAdmin: isSuperAdmin(u),
+        systemAdmin: isSystemAdmin(u),
         disabled: u.disabled ?? false,
         createdAt: u.createdAt,
         isMe: u._id === me._id,
@@ -148,6 +149,7 @@ export const listStaff = query({
     return rows.sort(
       (a, b) =>
         Number(a.disabled) - Number(b.disabled) ||
+        Number(b.systemAdmin) - Number(a.systemAdmin) ||
         Number(b.superAdmin) - Number(a.superAdmin) ||
         (a.role === b.role ? 0 : a.role === "admin" ? -1 : 1) ||
         a.name.localeCompare(b.name),
@@ -172,7 +174,7 @@ async function issueTempPassword(ctx: MutationCtx, userId: Id<"users">) {
 async function insertAccount(
   ctx: MutationCtx,
   args: { name: string; username: string },
-  fields: Pick<Doc<"users">, "role" | "superAdmin" | "createdBy">,
+  fields: Pick<Doc<"users">, "role" | "superAdmin" | "systemAdmin" | "createdBy">,
 ) {
   const name = args.name.trim();
   const username = args.username.trim().toLowerCase();
@@ -199,7 +201,10 @@ async function insertAccount(
   return { userId, username, name, ...temp };
 }
 
-/** Create a staff account with a temporary password that works for 24 hours. Super admins only. */
+/**
+ * Create a staff account with a temporary password that works for 24 hours.
+ * Super admins and system administrators only. Only staff or administrators can be created here.
+ */
 export const createStaff = mutation({
   args: { name: v.string(), username: v.string(), role },
   handler: async (ctx, args) => {
@@ -221,10 +226,60 @@ export const createSuperAdmin = internalMutation({
   },
 });
 
+/**
+ * Create a system administrator from the CLI or the Convex dashboard; the app cannot call it.
+ * This is how the first account on a new deployment should be made:
+ *   npx convex run users:createSystemAdmin '{"name":"Full Name","username":"jdoe"}'
+ * Returns a 24-hour temporary password, to be changed at first sign-in.
+ */
+export const createSystemAdmin = internalMutation({
+  args: { name: v.string(), username: v.string() },
+  handler: async (ctx, args) => {
+    return await insertAccount(ctx, args, { role: "admin", systemAdmin: true });
+  },
+});
+
+async function userIdByUsername(ctx: MutationCtx, username: string) {
+  const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
+    username: username.trim().toLowerCase(),
+  });
+  if (userId === null) throw new ConvexError("No account has that username.");
+  return userId as Id<"users">;
+}
+
+/**
+ * Make an existing account a system administrator. CLI only:
+ *   npx convex run users:grantSystemAdmin '{"username":"..."}'
+ */
+export const grantSystemAdmin = internalMutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const userId = await userIdByUsername(ctx, username);
+    await ctx.db.patch(userId, { role: "admin", systemAdmin: true, superAdmin: undefined, disabled: false });
+  },
+});
+
+/**
+ * Take system administrator away; the account stays a super admin. CLI only:
+ *   npx convex run users:revokeSystemAdmin '{"username":"..."}'
+ */
+export const revokeSystemAdmin = internalMutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const userId = await userIdByUsername(ctx, username);
+    const user = await ctx.db.get(userId);
+    if (!isSystemAdmin(user)) throw new ConvexError("That account is not a system administrator.");
+    await ctx.db.patch(userId, { systemAdmin: undefined, superAdmin: true });
+  },
+});
+
 async function otherUser(ctx: MutationCtx, admin: Doc<"users">, userId: Id<"users">) {
   if (userId === admin._id) throw new ConvexError("You cannot change your own account here.");
   const user = await ctx.db.get(userId);
   if (!user) throw new ConvexError("Account not found.");
+  if (isSystemAdmin(user) && !isSystemAdmin(admin)) {
+    throw new ConvexError("Only a system administrator can change a system administrator's account.");
+  }
   if (isSuperAdmin(user) && !isSuperAdmin(admin)) {
     throw new ConvexError("Only a super admin can change a super admin's account.");
   }
@@ -249,6 +304,9 @@ export const setRole = mutation({
   handler: async (ctx, { userId, role }) => {
     const admin = await requireAdmin(ctx);
     const user = await otherUser(ctx, admin, userId);
+    if (isSystemAdmin(user)) {
+      throw new ConvexError("System administrators are managed from the CLI.");
+    }
     if (role === "staff" && isSuperAdmin(user)) {
       throw new ConvexError("Remove super admin first, then change them to staff.");
     }
@@ -256,12 +314,15 @@ export const setRole = mutation({
   },
 });
 
-/** Make an administrator a super admin, or take it away. Super admins only. */
+/** Make an administrator a super admin, or take it away. System administrators only. */
 export const setSuperAdmin = mutation({
   args: { userId: v.id("users"), superAdmin: v.boolean() },
   handler: async (ctx, { userId, superAdmin }) => {
-    const me = await requireSuperAdmin(ctx);
+    const me = await requireSystemAdmin(ctx);
     const user = await otherUser(ctx, me, userId);
+    if (isSystemAdmin(user)) {
+      throw new ConvexError("System administrators are managed from the CLI.");
+    }
     if (superAdmin && (user.role !== "admin" || user.disabled)) {
       throw new ConvexError("Only an active administrator can be made a super admin.");
     }
@@ -276,11 +337,8 @@ export const setSuperAdmin = mutation({
 export const grantSuperAdmin = internalMutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
-    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
-      username: username.trim().toLowerCase(),
-    });
-    if (userId === null) throw new ConvexError("No account has that username.");
-    await ctx.db.patch(userId as Id<"users">, { role: "admin", superAdmin: true });
+    const userId = await userIdByUsername(ctx, username);
+    await ctx.db.patch(userId, { role: "admin", superAdmin: true });
   },
 });
 
@@ -292,11 +350,8 @@ export const grantSuperAdmin = internalMutation({
 export const resetPasswordFromCli = internalMutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
-    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
-      username: username.trim().toLowerCase(),
-    });
-    if (userId === null) throw new ConvexError("No account has that username.");
-    return await issueTempPassword(ctx, userId as Id<"users">);
+    const userId = await userIdByUsername(ctx, username);
+    return await issueTempPassword(ctx, userId);
   },
 });
 

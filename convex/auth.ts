@@ -7,8 +7,9 @@ const auth = setupConvexAuth({ component: components.auth });
 export const { signOut, refreshSession, isAuthenticated } = auth;
 
 // Sign-up is deliberately not exported, so nobody can register from the app.
-// Accounts are created by a super admin (users:createStaff), or the very first
-// one from the CLI (users:createSuperAdmin).
+// Accounts are created by a super admin or system administrator (users:createStaff).
+// System administrators, including the very first account, are created from the
+// CLI only (users:createSystemAdmin).
 export const { signInWithUsernamePassword, changePassword } = setupUsernamePassword(auth, {
   component: components.authPassword,
   usernameComponent: components.authUsername,

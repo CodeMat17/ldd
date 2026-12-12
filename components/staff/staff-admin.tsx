@@ -10,6 +10,7 @@ import {
   Loader2,
   MoreHorizontal,
   ShieldCheck,
+  ServerCog,
   ShieldOff,
   UserCheck,
   UserPlus,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { isSuperAdmin } from "@/convex/lib/domain";
+import { isSuperAdmin, isSystemAdmin } from "@/convex/lib/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,20 +68,28 @@ function initials(name: string) {
     .join("");
 }
 
-function RoleChip({ role, superAdmin }: { role: Role; superAdmin?: boolean }) {
+function RoleChip({ role, superAdmin, systemAdmin }: { role: Role; superAdmin?: boolean; systemAdmin?: boolean }) {
   return (
     <span
       className={cn(
         "inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-bold",
-        superAdmin
-          ? "bg-primary text-primary-foreground"
-          : role === "admin"
-            ? "bg-accent text-primary"
-            : "bg-surface-2 text-muted-foreground",
+        systemAdmin
+          ? "bg-foreground text-background"
+          : superAdmin
+            ? "bg-primary text-primary-foreground"
+            : role === "admin"
+              ? "bg-accent text-primary"
+              : "bg-surface-2 text-muted-foreground",
       )}
     >
-      {superAdmin ? <Crown className="size-3.5" aria-hidden /> : role === "admin" && <ShieldCheck className="size-3.5" aria-hidden />}
-      {superAdmin ? "Super admin" : role === "admin" ? "Administrator" : "Staff"}
+      {systemAdmin ? (
+        <ServerCog className="size-3.5" aria-hidden />
+      ) : superAdmin ? (
+        <Crown className="size-3.5" aria-hidden />
+      ) : (
+        role === "admin" && <ShieldCheck className="size-3.5" aria-hidden />
+      )}
+      {systemAdmin ? "System admin" : superAdmin ? "Super admin" : role === "admin" ? "Administrator" : "Staff"}
     </span>
   );
 }
@@ -119,14 +128,19 @@ function RowMenu({
   row,
   onAction,
   meSuper,
+  meSystem,
 }: {
   row: Row;
   onAction: (a: NonNullable<Action>) => void;
-  /** The signed-in user is a super admin. */
+  /** The signed-in user is a super admin (or a system administrator). */
   meSuper: boolean;
+  /** The signed-in user is a system administrator. */
+  meSystem: boolean;
 }) {
   if (row.isMe) return <span className="text-[12px] font-semibold text-muted-foreground">You</span>;
-  // Only a super admin can change a super admin's account.
+  // Only a system administrator can change a system administrator's account,
+  // and only a super admin can change a super admin's.
+  if (row.systemAdmin && !meSystem) return null;
   if (row.superAdmin && !meSuper) return null;
   return (
     <DropdownMenu>
@@ -147,7 +161,7 @@ function RowMenu({
             {row.role === "admin" ? "Change to staff" : "Make administrator"}
           </DropdownMenuItem>
         )}
-        {meSuper && !row.disabled && row.role === "admin" && (
+        {meSystem && !row.disabled && !row.systemAdmin && row.role === "admin" && (
           <DropdownMenuItem onClick={() => onAction({ kind: "super", row })}>
             <Crown />
             {row.superAdmin ? "Remove super admin" : "Make super admin"}
@@ -353,8 +367,8 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
         super: {
           title: row.superAdmin ? "Remove super admin" : "Make super admin",
           body: row.superAdmin
-            ? `${row.name} stays an administrator but can no longer change licence numbers or manage super admins.`
-            : `${row.name} will be able to change licence numbers and make or remove other super admins.`,
+            ? `${row.name} stays an administrator but can no longer change licence numbers, create accounts or see the audit trail.`
+            : `${row.name} will be able to change licence numbers, create accounts and see the audit trail.`,
           cta: row.superAdmin ? "Remove super admin" : "Make super admin",
         },
         disable: {
@@ -418,6 +432,7 @@ export function StaffAdmin() {
   const me = useQuery(api.users.me);
   const isAdmin = me?.role === "admin";
   const meSuper = isSuperAdmin(me);
+  const meSystem = isSystemAdmin(me);
   const rows = useQuery(api.users.listStaff, isAdmin ? {} : "skip");
   const [creating, setCreating] = useState(false);
   const [action, setAction] = useState<Action>(null);
@@ -489,14 +504,14 @@ export function StaffAdmin() {
                       <p className="truncate text-[15px] font-bold">{r.name}</p>
                       <p className="truncate font-mono text-[13px] text-muted-foreground">{r.username}</p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        <RoleChip role={r.role} superAdmin={r.superAdmin} />
+                        <RoleChip role={r.role} superAdmin={r.superAdmin} systemAdmin={r.systemAdmin} />
                         <AccountChip row={r} />
                       </div>
                       <p className="mt-2 text-[12px] font-semibold text-muted-foreground tabular-nums">
                         <PasswordNote row={r} />
                       </p>
                     </div>
-                    <RowMenu row={r} onAction={setAction} meSuper={meSuper} />
+                    <RowMenu row={r} onAction={setAction} meSuper={meSuper} meSystem={meSystem} />
                   </div>
                 </li>
               ))}
@@ -527,7 +542,7 @@ export function StaffAdmin() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <RoleChip role={r.role} superAdmin={r.superAdmin} />
+                        <RoleChip role={r.role} superAdmin={r.superAdmin} systemAdmin={r.systemAdmin} />
                       </TableCell>
                       <TableCell>
                         <AccountChip row={r} />
@@ -536,7 +551,7 @@ export function StaffAdmin() {
                         <PasswordNote row={r} />
                       </TableCell>
                       <TableCell className="text-right">
-                        <RowMenu row={r} onAction={setAction} meSuper={meSuper} />
+                        <RowMenu row={r} onAction={setAction} meSuper={meSuper} meSystem={meSystem} />
                       </TableCell>
                     </TableRow>
                   ))}

@@ -38,10 +38,16 @@ export default defineSchema({
     name: v.optional(v.string()),
     role: v.union(v.literal("admin"), v.literal("staff")),
     /**
-     * An administrator who can also change licence numbers and manage other super admins.
-     * The first account is one; only a super admin can make another.
+     * An administrator who can also change licence numbers, create accounts and see the
+     * audit trail. Only a system administrator can make or remove one.
      */
     superAdmin: v.optional(v.boolean()),
+    /**
+     * The top level: everything a super admin can do, and the only one who can make or
+     * remove super admins. Created and removed from the CLI only (users:createSystemAdmin,
+     * users:grantSystemAdmin, users:revokeSystemAdmin).
+     */
+    systemAdmin: v.optional(v.boolean()),
     createdAt: v.number(),
     /** Deactivated accounts cannot sign in or call any function. */
     disabled: v.optional(v.boolean()),

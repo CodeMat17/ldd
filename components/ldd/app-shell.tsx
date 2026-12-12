@@ -8,7 +8,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { motion } from "framer-motion";
 import { LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, KeyRound, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { isSuperAdmin } from "@/convex/lib/domain";
+import { isSuperAdmin, roleLabel } from "@/convex/lib/domain";
 import { cn } from "@/lib/utils";
 import { EASE } from "@/lib/bands";
 import { ADMIN_NAV, isActive, navFor } from "./nav";
@@ -62,7 +62,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
           <>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[13px] font-bold">{me?.name ?? "…"}</span>
-              <span className="block text-[12px] text-muted-foreground capitalize">{me ? (isSuperAdmin(me) ? "super admin" : me.role) : ""}</span>
+              <span className="block truncate text-[12px] text-muted-foreground">{roleLabel(me)}</span>
             </span>
             <ChevronsUpDown className="size-4 text-muted-foreground" />
           </>
@@ -72,7 +72,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
         <DropdownMenuGroup>
         <DropdownMenuLabel>
           <span className="block text-[13px] font-bold text-foreground">{me?.name ?? "Signed in"}</span>
-          <span className="text-[12px] capitalize">{me && (isSuperAdmin(me) ? "super admin" : me.role)}</span>
+          <span className="text-[12px]">{roleLabel(me)}</span>
         </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
