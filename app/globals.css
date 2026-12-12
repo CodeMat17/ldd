@@ -1,26 +1,267 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-gold: var(--accent-gold);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Expiry / status bands */
+  --color-band-valid: var(--band-valid);
+  --color-band-valid-fg: var(--band-valid-fg);
+  --color-band-due90: var(--band-due90);
+  --color-band-due90-fg: var(--band-due90-fg);
+  --color-band-due60: var(--band-due60);
+  --color-band-due60-fg: var(--band-due60-fg);
+  --color-band-due30: var(--band-due30);
+  --color-band-due30-fg: var(--band-due30-fg);
+  --color-band-expired: var(--band-expired);
+  --color-band-expired-fg: var(--band-expired-fg);
+  --color-band-pending: var(--band-pending);
+  --color-band-pending-fg: var(--band-pending-fg);
+
+  /* Tight structure to balance the rounded type */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
+  --radius-4xl: 1.5rem;
+
+  --ease-out-premium: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* ── Light: "paper" ─────────────────────────────────────────── */
+:root {
+  --radius: 0.5rem;
+
+  --background: oklch(0.985 0.004 95);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.965 0.006 95);
+  --foreground: oklch(0.22 0.02 160);
+  --muted-foreground: oklch(0.5 0.015 160);
+  --border: oklch(0.9 0.008 95);
+  --primary: oklch(0.42 0.09 158);
+  --primary-foreground: oklch(1 0 0);
+  --accent-gold: oklch(0.74 0.11 80);
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --accent: oklch(0.955 0.012 158);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.55 0.2 27);
+  --input: oklch(0.87 0.01 95);
+  --ring: oklch(0.42 0.09 158 / 60%);
+
+  /* Categorical: green, gold, teal, slate blue, terracotta, olive, plum-grey */
+  --chart-1: oklch(0.5 0.1 158);
+  --chart-2: oklch(0.72 0.12 80);
+  --chart-3: oklch(0.6 0.09 195);
+  --chart-4: oklch(0.55 0.08 250);
+  --chart-5: oklch(0.6 0.13 40);
+  --chart-6: oklch(0.6 0.09 115);
+  --chart-7: oklch(0.52 0.04 330);
+
+  --band-valid: oklch(0.58 0.12 158);
+  --band-valid-fg: oklch(0.4 0.09 158);
+  --band-due90: oklch(0.8 0.14 80);
+  --band-due90-fg: oklch(0.5 0.11 70);
+  --band-due60: oklch(0.7 0.16 60);
+  --band-due60-fg: oklch(0.5 0.14 55);
+  --band-due30: oklch(0.6 0.2 27);
+  --band-due30-fg: oklch(0.5 0.18 27);
+  --band-expired: oklch(0.55 0.08 15);
+  --band-expired-fg: oklch(0.45 0.06 15);
+  --band-pending: oklch(0.62 0.08 245);
+  --band-pending-fg: oklch(0.45 0.08 245);
+  --band-tint: 14%;
+
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* ── Dark: "screening room" ─────────────────────────────────── */
+.dark {
+  --background: oklch(0.165 0.012 165);
+  --surface: oklch(0.205 0.014 165);
+  --surface-2: oklch(0.245 0.015 165);
+  --foreground: oklch(0.95 0.008 95);
+  --muted-foreground: oklch(0.7 0.012 160);
+  --border: oklch(0.3 0.014 165);
+  --primary: oklch(0.72 0.12 158);
+  --primary-foreground: oklch(0.17 0.02 165);
+  --accent-gold: oklch(0.8 0.11 82);
+
+  --accent: oklch(0.27 0.03 160);
+  --destructive: oklch(0.68 0.17 25);
+  --input: oklch(0.34 0.016 165);
+  --ring: oklch(0.72 0.12 158 / 60%);
+
+  --chart-1: oklch(0.72 0.12 158);
+  --chart-2: oklch(0.8 0.11 82);
+  --chart-3: oklch(0.74 0.09 195);
+  --chart-4: oklch(0.7 0.08 250);
+  --chart-5: oklch(0.7 0.12 40);
+  --chart-6: oklch(0.74 0.09 115);
+  --chart-7: oklch(0.68 0.05 330);
+
+  --band-valid: oklch(0.68 0.13 158);
+  --band-valid-fg: oklch(0.82 0.11 158);
+  --band-due90: oklch(0.82 0.14 82);
+  --band-due90-fg: oklch(0.87 0.12 85);
+  --band-due60: oklch(0.74 0.15 60);
+  --band-due60-fg: oklch(0.82 0.12 62);
+  --band-due30: oklch(0.66 0.19 27);
+  --band-due30-fg: oklch(0.78 0.13 27);
+  --band-expired: oklch(0.6 0.07 15);
+  --band-expired-fg: oklch(0.78 0.05 15);
+  --band-pending: oklch(0.68 0.08 245);
+  --band-pending-fg: oklch(0.8 0.07 245);
+  --band-tint: 20%;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-weight: 500;
+    font-size: 15px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Inputs >= 16px on mobile prevents iOS zoom */
+  @media (max-width: 767px) {
+    input,
+    textarea,
+    [data-slot="select-trigger"] {
+      font-size: 16px !important;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  /* Micro label: uppercase, tracked, muted */
+  .micro {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  /* Tinted band backgrounds for chips */
+  .band-bg-valid { background: color-mix(in oklch, var(--band-valid) var(--band-tint), transparent); }
+  .band-bg-due90 { background: color-mix(in oklch, var(--band-due90) var(--band-tint), transparent); }
+  .band-bg-due60 { background: color-mix(in oklch, var(--band-due60) var(--band-tint), transparent); }
+  .band-bg-due30 { background: color-mix(in oklch, var(--band-due30) var(--band-tint), transparent); }
+  .band-bg-expired { background: color-mix(in oklch, var(--band-expired) var(--band-tint), transparent); }
+  .band-bg-pending { background: color-mix(in oklch, var(--band-pending) var(--band-tint), transparent); }
+
+  /* Horizontal scroller edge fade (KPI strip on mobile) */
+  .edge-fade {
+    mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 24px), transparent 100%);
+  }
+  @media (min-width: 768px) {
+    .edge-fade { mask-image: none; }
+  }
+}
+
+/* Dark-only 2% grain */
+.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.02;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Film perforation drift on the sign-in brand panel */
+@keyframes perf-drift {
+  from { background-position: 0 0; }
+  to { background-position: 0 -480px; }
+}
+.perforation {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='40'><rect x='14' y='10' width='20' height='16' rx='3' fill='white'/></svg>");
+  background-size: 48px 40px;
+  animation: perf-drift 60s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .perforation { animation: none; }
+}
+
+/* Live-update flash: alternate names so each change restarts the animation */
+.flash-a { animation: flash-a 900ms var(--ease-out-premium); }
+.flash-b { animation: flash-b 900ms var(--ease-out-premium); }
+@keyframes flash-a {
+  0% { background-color: color-mix(in oklch, var(--primary) 8%, var(--card)); }
+  100% { background-color: var(--card); }
+}
+@keyframes flash-b {
+  0% { background-color: color-mix(in oklch, var(--primary) 8%, var(--card)); }
+  100% { background-color: var(--card); }
 }
