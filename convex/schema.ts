@@ -93,6 +93,7 @@ export default defineSchema({
         reason: v.string(),
         at: v.number(),
         by: v.string(),
+        byId: v.optional(v.id("users")),
         /** The status the licence goes back to if the revocation is undone. */
         previousStatus: v.union(v.literal("active"), v.literal("pending")),
       }),
@@ -125,6 +126,11 @@ export default defineSchema({
     licenceNo: v.optional(v.string()),
     zone,
     actor: v.string(),
+    /**
+     * The account that acted, beside the name copied in at the time. Kept after the account
+     * is deleted, so the name can still be traced to it. Unset on entries made before it was recorded.
+     */
+    actorId: v.optional(v.id("users")),
     at: v.number(),
     /** For "updated": labels of the particulars that changed. */
     fields: v.optional(v.array(v.string())),
@@ -145,6 +151,7 @@ export default defineSchema({
     reason: v.optional(v.string()),
     effectiveAt: v.number(),
     actor: v.string(),
+    actorId: v.optional(v.id("users")),
     at: v.number(),
   }).index("by_licence", ["licenceId", "effectiveAt"]),
 
@@ -157,8 +164,40 @@ export default defineSchema({
     expiresAt: v.number(),
     paymentRef: v.optional(v.string()),
     actor: v.string(),
+    actorId: v.optional(v.id("users")),
     at: v.number(),
     /** The "renewed" activity entry, marked as undone if the renewal is undone. */
     activityId: v.id("activity"),
   }).index("by_licence", ["licenceId", "at"]),
+
+  /**
+   * Changes to staff accounts: created, role changed, deactivated, deleted and so on.
+   * Names and usernames are copied in, so entries still read correctly after an account is deleted.
+   */
+  staffChanges: defineTable({
+    kind: v.union(
+      v.literal("created"),
+      v.literal("roleChanged"),
+      v.literal("superAdminGranted"),
+      v.literal("superAdminRemoved"),
+      v.literal("systemAdminGranted"),
+      v.literal("systemAdminRemoved"),
+      v.literal("passwordReset"),
+      v.literal("deactivated"),
+      v.literal("reactivated"),
+      v.literal("deleted"),
+    ),
+    /** The account changed. Kept after the account is deleted. */
+    subjectId: v.id("users"),
+    subjectName: v.string(),
+    subjectUsername: v.optional(v.string()),
+    /** Who made the change: a name, or "Command line" for the CLI functions. */
+    actor: v.string(),
+    /** Unset for changes made from the command line. */
+    actorId: v.optional(v.id("users")),
+    at: v.number(),
+    detail: v.optional(v.string()),
+  })
+    .index("by_at", ["at"])
+    .index("by_subject", ["subjectId", "at"]),
 });

@@ -14,6 +14,7 @@ import type * as importData from "../importData.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_domain from "../lib/domain.js";
 import type * as lib_password from "../lib/password.js";
+import type * as lib_staffLog from "../lib/staffLog.js";
 import type * as licences from "../licences.js";
 import type * as seed from "../seed.js";
 import type * as users from "../users.js";
@@ -32,6 +33,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/domain": typeof lib_domain;
   "lib/password": typeof lib_password;
+  "lib/staffLog": typeof lib_staffLog;
   licences: typeof licences;
   seed: typeof seed;
   users: typeof users;

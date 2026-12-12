@@ -67,6 +67,7 @@ import { StatusChip } from "@/components/ldd/status-chip";
 import { DatePicker } from "@/components/ldd/date-picker";
 import { ZONE_COLOR } from "@/lib/bands";
 import { formatDate, formatDateTime, relativeDays } from "@/lib/format";
+import { ActorLabel } from "@/components/ldd/actor";
 
 function errorText(e: unknown) {
   return e instanceof ConvexError && typeof e.data === "string" ? e.data : "That did not work. Try again.";
@@ -739,7 +740,7 @@ export function LicenceDetail({
                         )}
                       </span>
                       <span className="text-right text-[12px] font-semibold text-muted-foreground tabular-nums">
-                        {h.actor} · {formatDateTime(h.at)}
+                        <ActorLabel {...h} /> · {formatDateTime(h.at)}
                       </span>
                     </li>
                   ))}

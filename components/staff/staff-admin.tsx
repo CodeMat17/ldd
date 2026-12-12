@@ -6,12 +6,14 @@ import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import {
   Crown,
+  History,
   KeyRound,
   Loader2,
   MoreHorizontal,
   ShieldCheck,
   ServerCog,
   ShieldOff,
+  Trash2,
   UserCheck,
   UserPlus,
   UserX,
@@ -122,7 +124,7 @@ function AccountChip({ row }: { row: Row }) {
   );
 }
 
-type Action = { kind: "reset" | "role" | "super" | "disable" | "enable"; row: Row } | null;
+type Action = { kind: "reset" | "role" | "super" | "disable" | "enable" | "delete"; row: Row } | null;
 
 function RowMenu({
   row,
@@ -175,6 +177,12 @@ function RowMenu({
         ) : (
           <DropdownMenuItem variant="destructive" onClick={() => onAction({ kind: "disable", row })}>
             <UserX /> Deactivate account
+          </DropdownMenuItem>
+        )}
+        {/* Deleting is for system administrators, and only once the account is deactivated. */}
+        {meSystem && row.disabled && !row.systemAdmin && (
+          <DropdownMenuItem variant="destructive" onClick={() => onAction({ kind: "delete", row })}>
+            <Trash2 /> Delete account
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
@@ -309,15 +317,19 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
   const setRole = useMutation(api.users.setRole);
   const setSuperAdmin = useMutation(api.users.setSuperAdmin);
   const setDisabled = useMutation(api.users.setDisabled);
+  const deleteStaff = useMutation(api.users.deleteStaff);
   const isSuper = isSuperAdmin(useQuery(api.users.me));
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<Issued | null>(null);
+  const [confirm, setConfirm] = useState("");
 
   const row = action?.row;
   const kind = action?.kind;
+  // Deleting asks for the username to be typed again (a missing username needs nothing typed).
+  const confirmed = kind !== "delete" || !row?.username || confirm.trim().toLowerCase() === row.username.toLowerCase();
 
   async function run() {
-    if (!row || !kind) return;
+    if (!row || !kind || !confirmed) return;
     setBusy(true);
     try {
       if (kind === "reset") {
@@ -331,10 +343,14 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
       } else if (kind === "super") {
         await setSuperAdmin({ userId: row._id as Id<"users">, superAdmin: !row.superAdmin });
         toast.success(row.superAdmin ? "No longer a super admin" : "Now a super admin", { description: row.name });
+      } else if (kind === "delete") {
+        await deleteStaff({ userId: row._id as Id<"users">, confirmUsername: confirm });
+        toast.success("Account deleted", { description: `${row.name}. Their past activity stays on record.` });
       } else {
         await setDisabled({ userId: row._id as Id<"users">, disabled: kind === "disable" });
         toast.success(kind === "disable" ? "Account deactivated" : "Account reactivated", { description: row.name });
       }
+      setConfirm("");
       onClose();
     } catch (e) {
       toast.error(errorText(e, "That did not work. Try again."));
@@ -346,6 +362,7 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
   function close() {
     if (busy) return;
     setIssued(null);
+    setConfirm("");
     onClose();
   }
 
@@ -383,6 +400,11 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
           body: `${row.name} will be able to sign in again with their existing password.`,
           cta: "Reactivate account",
         },
+        delete: {
+          title: "Delete account",
+          body: `${row.name}'s account will be removed for good and cannot be restored. Their username will be freed for reuse. Everything they did stays on record: licence activity, renewals and screen changes keep their name and account, and the staff log keeps their username.`,
+          cta: "Delete account",
+        },
       }[kind!]
     : null;
 
@@ -406,9 +428,30 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
                 <AlertDialogTitle>{copy.title}</AlertDialogTitle>
                 <AlertDialogDescription>{copy.body}</AlertDialogDescription>
               </AlertDialogHeader>
+              {kind === "delete" && row?.username && (
+                <div className="space-y-2">
+                  <Label htmlFor="confirm-delete">
+                    Type <span className="font-mono">{row.username}</span> to confirm
+                  </Label>
+                  <Input
+                    id="confirm-delete"
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && confirmed && !busy && run()}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={busy}
+                  />
+                </div>
+              )}
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant={kind === "disable" ? "destructive" : "default"} disabled={busy} onClick={run}>
+                <AlertDialogAction
+                  variant={kind === "disable" || kind === "delete" ? "destructive" : "default"}
+                  disabled={busy || !confirmed}
+                  onClick={run}
+                >
                   {busy && <Loader2 className="animate-spin" />}
                   {copy.cta}
                 </AlertDialogAction>
@@ -418,6 +461,57 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
         )}
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+const CHANGE_LABEL: Record<string, string> = {
+  created: "Account created",
+  roleChanged: "Role changed",
+  superAdminGranted: "Made super admin",
+  superAdminRemoved: "Super admin removed",
+  systemAdminGranted: "Made system admin",
+  systemAdminRemoved: "System admin removed",
+  passwordReset: "24-hour password issued",
+  deactivated: "Deactivated",
+  reactivated: "Reactivated",
+  deleted: "Deleted",
+};
+
+/** The staff log: who changed which account, and when. Super admins only, like the licence audit trail. */
+function StaffChanges() {
+  const rows = useQuery(api.users.listStaffChanges, { limit: 30 });
+  return (
+    <section className="rounded-xl border bg-card p-4 md:p-5" aria-labelledby="staff-changes">
+      <h2 id="staff-changes" className="flex items-center gap-2 text-[15px] font-bold">
+        <History className="size-4 text-muted-foreground" aria-hidden /> Recent account changes
+      </h2>
+      {rows === undefined ? (
+        <div className="mt-3 space-y-2" aria-busy="true">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-10 rounded-lg" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="py-4 text-[14px] text-muted-foreground">No account changes recorded yet.</p>
+      ) : (
+        <ol className="mt-2 divide-y">
+          {rows.map((c) => (
+            <li key={c._id} className="flex flex-col gap-0.5 py-2.5 md:flex-row md:items-baseline md:justify-between md:gap-3">
+              <span className="min-w-0 text-[14px]">
+                <span className={cn("font-bold", c.kind === "deleted" && "text-band-expired-fg")}>{CHANGE_LABEL[c.kind]}</span>
+                <span className="text-muted-foreground"> · </span>
+                <span className="font-semibold">{c.subjectName}</span>
+                {c.subjectUsername && <span className="font-mono text-[12px] text-muted-foreground"> ({c.subjectUsername})</span>}
+                {c.detail && <span className="block text-[12px] font-semibold text-muted-foreground">{c.detail}</span>}
+              </span>
+              <span className="shrink-0 text-[12px] font-semibold text-muted-foreground tabular-nums md:text-right">
+                {c.actor} · {formatDateTime(c.at)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -561,6 +655,12 @@ export function StaffAdmin() {
           </>
         )}
       </Item>
+
+      {meSuper && (
+        <Item index={2}>
+          <StaffChanges />
+        </Item>
+      )}
 
       {meSuper && (
         <>

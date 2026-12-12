@@ -5,6 +5,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAccount, requireAdmin, requireSuperAdmin, requireSystemAdmin } from "./lib/auth";
 import { isSuperAdmin, isSystemAdmin } from "./lib/domain";
+import { logStaffChange, type StaffChangeBy } from "./lib/staffLog";
 import {
   MIN_PASSWORD_LENGTH,
   TEMP_PASSWORD_TTL_MS,
@@ -175,6 +176,7 @@ async function insertAccount(
   ctx: MutationCtx,
   args: { name: string; username: string },
   fields: Pick<Doc<"users">, "role" | "superAdmin" | "systemAdmin" | "createdBy">,
+  by: StaffChangeBy,
 ) {
   const name = args.name.trim();
   const username = args.username.trim().toLowerCase();
@@ -198,6 +200,8 @@ async function insertAccount(
     throw new ConvexError("That username cannot be used.");
   }
   const temp = await issueTempPassword(ctx, userId);
+  const level = fields.systemAdmin ? "System admin" : fields.superAdmin ? "Super admin" : fields.role === "admin" ? "Administrator" : "Staff";
+  await logStaffChange(ctx, "created", (await ctx.db.get(userId))!, by, `As ${level.toLowerCase()}`);
   return { userId, username, name, ...temp };
 }
 
@@ -209,7 +213,7 @@ export const createStaff = mutation({
   args: { name: v.string(), username: v.string(), role },
   handler: async (ctx, args) => {
     const creator = await requireSuperAdmin(ctx);
-    return await insertAccount(ctx, args, { role: args.role, createdBy: creator._id });
+    return await insertAccount(ctx, args, { role: args.role, createdBy: creator._id }, creator);
   },
 });
 
@@ -222,7 +226,7 @@ export const createStaff = mutation({
 export const createSuperAdmin = internalMutation({
   args: { name: v.string(), username: v.string() },
   handler: async (ctx, args) => {
-    return await insertAccount(ctx, args, { role: "admin", superAdmin: true });
+    return await insertAccount(ctx, args, { role: "admin", superAdmin: true }, "cli");
   },
 });
 
@@ -235,7 +239,7 @@ export const createSuperAdmin = internalMutation({
 export const createSystemAdmin = internalMutation({
   args: { name: v.string(), username: v.string() },
   handler: async (ctx, args) => {
-    return await insertAccount(ctx, args, { role: "admin", systemAdmin: true });
+    return await insertAccount(ctx, args, { role: "admin", systemAdmin: true }, "cli");
   },
 });
 
@@ -256,6 +260,7 @@ export const grantSystemAdmin = internalMutation({
   handler: async (ctx, { username }) => {
     const userId = await userIdByUsername(ctx, username);
     await ctx.db.patch(userId, { role: "admin", systemAdmin: true, superAdmin: undefined, disabled: false });
+    await logStaffChange(ctx, "systemAdminGranted", (await ctx.db.get(userId))!, "cli");
   },
 });
 
@@ -270,6 +275,7 @@ export const revokeSystemAdmin = internalMutation({
     const user = await ctx.db.get(userId);
     if (!isSystemAdmin(user)) throw new ConvexError("That account is not a system administrator.");
     await ctx.db.patch(userId, { systemAdmin: undefined, superAdmin: true });
+    await logStaffChange(ctx, "systemAdminRemoved", user!, "cli", "Stays a super admin");
   },
 });
 
@@ -295,6 +301,7 @@ export const resetPassword = mutation({
     if (user.disabled) throw new ConvexError("Reactivate the account first.");
     const username = await ctx.runQuery(components.authUsername.public.getUsername, { userId });
     const temp = await issueTempPassword(ctx, userId);
+    await logStaffChange(ctx, "passwordReset", user, admin);
     return { userId, username, name: user.name ?? "Unnamed", ...temp };
   },
 });
@@ -310,7 +317,9 @@ export const setRole = mutation({
     if (role === "staff" && isSuperAdmin(user)) {
       throw new ConvexError("Remove super admin first, then change them to staff.");
     }
+    if (user.role === role) return;
     await ctx.db.patch(userId, { role });
+    await logStaffChange(ctx, "roleChanged", user, admin, role === "admin" ? "Staff → Administrator" : "Administrator → Staff");
   },
 });
 
@@ -326,7 +335,9 @@ export const setSuperAdmin = mutation({
     if (superAdmin && (user.role !== "admin" || user.disabled)) {
       throw new ConvexError("Only an active administrator can be made a super admin.");
     }
+    if (isSuperAdmin(user) === superAdmin) return;
     await ctx.db.patch(userId, { superAdmin: superAdmin || undefined });
+    await logStaffChange(ctx, superAdmin ? "superAdminGranted" : "superAdminRemoved", user, me);
   },
 });
 
@@ -339,6 +350,7 @@ export const grantSuperAdmin = internalMutation({
   handler: async (ctx, { username }) => {
     const userId = await userIdByUsername(ctx, username);
     await ctx.db.patch(userId, { role: "admin", superAdmin: true });
+    await logStaffChange(ctx, "superAdminGranted", (await ctx.db.get(userId))!, "cli");
   },
 });
 
@@ -351,7 +363,9 @@ export const resetPasswordFromCli = internalMutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
     const userId = await userIdByUsername(ctx, username);
-    return await issueTempPassword(ctx, userId);
+    const temp = await issueTempPassword(ctx, userId);
+    await logStaffChange(ctx, "passwordReset", (await ctx.db.get(userId))!, "cli");
+    return temp;
   },
 });
 
@@ -360,7 +374,73 @@ export const setDisabled = mutation({
   args: { userId: v.id("users"), disabled: v.boolean() },
   handler: async (ctx, { userId, disabled }) => {
     const admin = await requireAdmin(ctx);
-    await otherUser(ctx, admin, userId);
+    const user = await otherUser(ctx, admin, userId);
+    if ((user.disabled ?? false) === disabled) return;
     await ctx.db.patch(userId, { disabled });
+    await logStaffChange(ctx, disabled ? "deactivated" : "reactivated", user, admin);
+  },
+});
+
+/**
+ * Delete a staff account for good. System administrators only, and only once the account has been
+ * deactivated; the username must be typed again to confirm. System administrators cannot be deleted:
+ * revoke system admin from the CLI first.
+ *
+ * What the person did stays on record: licence activity, renewals and screen changes keep the name
+ * copied in at the time and the account ID, and the staff log keeps their name and username.
+ * The username is freed, so it can be given to someone else.
+ */
+export const deleteStaff = mutation({
+  args: { userId: v.id("users"), confirmUsername: v.string() },
+  handler: async (ctx, { userId, confirmUsername }) => {
+    const me = await requireSystemAdmin(ctx);
+    const user = await otherUser(ctx, me, userId);
+    if (isSystemAdmin(user)) {
+      throw new ConvexError("A system administrator cannot be deleted. Revoke system admin from the CLI first.");
+    }
+    if (!user.disabled) throw new ConvexError("Deactivate the account before deleting it.");
+    const username = await ctx.runQuery(components.authUsername.public.getUsername, { userId });
+    if (username !== null && confirmUsername.trim().toLowerCase() !== username.toLowerCase()) {
+      throw new ConvexError("The username you typed does not match this account.");
+    }
+
+    // Logged first, while the name and username can still be read.
+    await logStaffChange(ctx, "deleted", user, me);
+
+    // Sign the account out everywhere.
+    const sessions = await ctx.runQuery(components.auth.public.listSessions, { userId });
+    if (sessions.length > 0) {
+      await ctx.runMutation(components.auth.public.revokeSessions, {
+        sessionIds: sessions.map((s) => s.sessionId),
+      });
+    }
+    // The password component cannot delete a stored password, so replace it with one nobody knows.
+    // Without a username the account cannot be signed in to anyway; this is a second guard.
+    const set = await ctx.runMutation(components.authPassword.public._internal_dangerous_setPassword, {
+      userId,
+      password: [generateTempPassword(), generateTempPassword(), generateTempPassword()].join("-"),
+      minimumLength: MIN_PASSWORD_LENGTH,
+    });
+    if (!set.success) throw new Error("Could not clear the password: " + set.userError.error);
+    // Frees the username for reuse.
+    await ctx.runMutation(components.authUsername.public.deleteUsername, { userId });
+
+    // Records that point at this account (actorId, createdBy) keep the ID on purpose: the staff
+    // log entry above ties it to the name and username.
+    await ctx.db.delete(userId);
+    return { name: user.name ?? "Unnamed", username };
+  },
+});
+
+/** Changes to staff accounts, newest first. Super admins only, like the licence audit trail. */
+export const listStaffChanges = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    await requireSuperAdmin(ctx);
+    return await ctx.db
+      .query("staffChanges")
+      .withIndex("by_at")
+      .order("desc")
+      .take(Math.min(limit ?? 50, 200));
   },
 });

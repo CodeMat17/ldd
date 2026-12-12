@@ -2,7 +2,8 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { category, licenceType, zone } from "./schema";
-import { actorName, requireAdmin, requireSuperAdmin, requireUser } from "./lib/auth";
+import { actorName, actorOf, requireAdmin, requireSuperAdmin, requireUser, type Actor } from "./lib/auth";
+import { withActorInfo } from "./lib/staffLog";
 import {
   DAY_MS,
   DECLARED_SCREENS,
@@ -201,11 +202,14 @@ export const get = query({
     if (!doc) return null;
     // The audit trail is for super admins only.
     const history = isSuperAdmin(user)
-      ? await ctx.db
-          .query("activity")
-          .withIndex("by_licence", (q) => q.eq("licenceId", id))
-          .order("desc")
-          .take(20)
+      ? await withActorInfo(
+          ctx,
+          await ctx.db
+            .query("activity")
+            .withIndex("by_licence", (q) => q.eq("licenceId", id))
+            .order("desc")
+            .take(20),
+        )
       : null;
     const initial = initialOf(doc);
     // Newest first for display.
@@ -247,7 +251,7 @@ async function log(
   ctx: MutationCtx,
   kind: Doc<"activity">["kind"],
   l: Doc<"licences">,
-  actor: string,
+  by: Actor,
   fields?: string[],
 ) {
   return await ctx.db.insert("activity", {
@@ -256,7 +260,7 @@ async function log(
     holder: l.holder,
     licenceNo: l.licenceNo,
     zone: l.zone,
-    actor,
+    ...by,
     at: Date.now(),
     fields,
   });
@@ -299,7 +303,7 @@ export const submit = mutation({
       status: "pending",
       updatedAt: now,
     });
-    await log(ctx, "submitted", (await ctx.db.get(id))!, actorName(user));
+    await log(ctx, "submitted", (await ctx.db.get(id))!, actorOf(user));
     return id;
   },
 });
@@ -319,7 +323,7 @@ export const approve = mutation({
       expiresAt: start + LICENCE_TERM_MS,
       updatedAt: Date.now(),
     });
-    await log(ctx, "approved", l, actorName(user));
+    await log(ctx, "approved", l, actorOf(user));
   },
 });
 
@@ -361,7 +365,7 @@ export const renew = mutation({
     await ctx.db.patch(id, { expiresAt, updatedAt: now });
     const ref = text(paymentRef);
     if (ref && ref.length > 100) throw new ConvexError("The payment reference is too long.");
-    const activityId = await log(ctx, "renewed", l, actorName(user), [
+    const activityId = await log(ctx, "renewed", l, actorOf(user), [
       `${fmtDate(start)} → ${fmtDate(expiresAt)}`,
       ...(ref ? [`Payment ref: ${ref}`] : []),
     ]);
@@ -371,7 +375,7 @@ export const renew = mutation({
       startsAt: start,
       expiresAt,
       paymentRef: ref,
-      actor: actorName(user),
+      ...actorOf(user),
       at: now,
       activityId,
     });
@@ -410,7 +414,7 @@ export const undoRenewal = mutation({
     await ctx.db.patch(l._id, { expiresAt: r.previousExpiresAt, updatedAt: now });
     await ctx.db.delete(r._id);
     if (await ctx.db.get(r.activityId)) await ctx.db.patch(r.activityId, { undoneAt: now });
-    await log(ctx, "renewalUndone", l, actorName(user), [
+    await log(ctx, "renewalUndone", l, actorOf(user), [
       `Renewal of ${fmtDate(r.at)} by ${r.actor} undone; expiry back to ${fmtDate(r.previousExpiresAt)}`,
       ...(r.paymentRef ? [`Payment ref was: ${r.paymentRef}`] : []),
     ]);
@@ -516,7 +520,7 @@ export const update = mutation({
           : PARTICULAR_LABEL[k],
       ),
     ];
-    await log(ctx, "updated", { ...l, ...patch }, actorName(user), fields);
+    await log(ctx, "updated", { ...l, ...patch }, actorOf(user), fields);
   },
 });
 
@@ -672,10 +676,10 @@ export const recordScreenChange = mutation({
     const next = [...chain, c];
     checkChain(initial, next, "", c);
 
-    await ctx.db.insert("screenChanges", { licenceId: l._id, ...c, actor: actorName(user), at: Date.now() });
+    await ctx.db.insert("screenChanges", { licenceId: l._id, ...c, ...actorOf(user), at: Date.now() });
     await syncCurrent(ctx, l._id, next);
     const before = chain.at(-1)?.screens ?? initial.screens;
-    await log(ctx, "screensChanged", l, actorName(user), [
+    await log(ctx, "screensChanged", l, actorOf(user), [
       `${fmtDate(c.effectiveAt)}: ${before} → ${c.screens} screens`,
     ]);
   },
@@ -704,7 +708,7 @@ export const editScreenChange = mutation({
 
     await ctx.db.patch(change._id, c);
     await syncCurrent(ctx, l._id, next);
-    await log(ctx, "screenChangeEdited", l, actorName(user), [
+    await log(ctx, "screenChangeEdited", l, actorOf(user), [
       `Change of ${fmtDate(change.effectiveAt)}: ${diffs.join("; ")}`,
     ]);
   },
@@ -722,7 +726,7 @@ export const deleteScreenChange = mutation({
     const before = chain[index - 1]?.screens ?? initial.screens;
     await ctx.db.delete(change._id);
     await syncCurrent(ctx, l._id, next);
-    await log(ctx, "screenChangeDeleted", l, actorName(user), [
+    await log(ctx, "screenChangeDeleted", l, actorOf(user), [
       `Deleted change of ${fmtDate(change.effectiveAt)}: ${before} → ${change.screens} screens, seats ${show(change.seats)}${change.reason ? `, reason "${show(change.reason)}"` : ""}`,
     ]);
   },
@@ -741,10 +745,10 @@ export const revoke = mutation({
     const now = Date.now();
     await ctx.db.patch(id, {
       status: "revoked",
-      revocation: { reason: why, at: now, by: actorName(user), previousStatus: l.status },
+      revocation: { reason: why, at: now, by: actorName(user), byId: user._id, previousStatus: l.status },
       updatedAt: now,
     });
-    await log(ctx, "revoked", l, actorName(user), [`Reason: ${show(why)}`]);
+    await log(ctx, "revoked", l, actorOf(user), [`Reason: ${show(why)}`]);
   },
 });
 
@@ -760,7 +764,7 @@ export const reinstate = mutation({
     const status = l.revocation?.previousStatus ?? (l.expiresAt <= l.issuedAt ? "pending" : "active");
     await ctx.db.patch(id, { status, revocation: undefined, updatedAt: Date.now() });
     const n = text(note);
-    await log(ctx, "reinstated", l, actorName(user), n ? [`Note: ${show(n)}`] : undefined);
+    await log(ctx, "reinstated", l, actorOf(user), n ? [`Note: ${show(n)}`] : undefined);
     return status;
   },
 });
@@ -770,10 +774,11 @@ export const activity = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
     await requireSuperAdmin(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("activity")
       .withIndex("by_at")
       .order("desc")
       .take(Math.min(limit ?? 100, 500));
+    return await withActorInfo(ctx, rows);
   },
 });

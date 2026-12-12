@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ldd/empty-state";
 import { ZONE_COLOR } from "@/lib/bands";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ActorLabel } from "@/components/ldd/actor";
 
 const KIND: Record<string, { label: string; cls: string }> = {
   issued: { label: "Issued", cls: "band-bg-valid text-band-valid-fg" },
@@ -93,7 +94,7 @@ export function ActivityLog() {
                   </p>
                   <Details fields={a.undoneAt !== undefined ? [...(a.fields ?? []), `Undone ${formatDateTime(a.undoneAt)}`] : a.fields} />
                   <p className="mt-1 text-[12px] font-semibold text-muted-foreground tabular-nums">
-                    {a.actor} · {timeAgo(a.at)} · {formatDateTime(a.at)}
+                    <ActorLabel {...a} /> · {timeAgo(a.at)} · {formatDateTime(a.at)}
                   </p>
                 </li>
               ))}
@@ -130,7 +131,9 @@ export function ActivityLog() {
                           {a.zone}
                         </span>
                       </TableCell>
-                      <TableCell>{a.actor}</TableCell>
+                      <TableCell>
+                        <ActorLabel {...a} />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

@@ -50,3 +50,10 @@ export async function requireSystemAdmin(ctx: QueryCtx): Promise<Doc<"users">> {
 export function actorName(user: Doc<"users">) {
   return user.name ?? "Staff member";
 }
+
+/** Who acted, as stored on records: the name at the time, and the account, which outlives a later rename or deletion. */
+export type Actor = { actor: string; actorId?: Id<"users"> };
+
+export function actorOf(user: Doc<"users">): Actor {
+  return { actor: actorName(user), actorId: user._id };
+}
