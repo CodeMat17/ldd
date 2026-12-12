@@ -436,11 +436,17 @@ export function StaffAdmin() {
         <PageHeader
           eyebrow="Administration"
           title="Staff accounts"
-          description="Create accounts, issue temporary passwords and control who can sign in."
+          description={
+            meSuper
+              ? "Create accounts, issue temporary passwords and control who can sign in."
+              : "Issue temporary passwords and control who can sign in. Only a super admin can create accounts."
+          }
           actions={
-            <Button onClick={() => setCreating(true)} className="hidden md:inline-flex">
-              <UserPlus /> Add a staff member
-            </Button>
+            meSuper && (
+              <Button onClick={() => setCreating(true)} className="hidden md:inline-flex">
+                <UserPlus /> Add a staff member
+              </Button>
+            )
           }
         />
       </Item>
@@ -456,11 +462,17 @@ export function StaffAdmin() {
           <div className="rounded-xl border bg-card">
             <EmptyState
               icon={Users}
-              message="You are the only account so far. Add colleagues so they can sign in."
+              message={
+                meSuper
+                  ? "You are the only account so far. Add colleagues so they can sign in."
+                  : "You are the only account so far. A super admin can add colleagues."
+              }
               action={
-                <Button onClick={() => setCreating(true)}>
-                  <UserPlus /> Add a staff member
-                </Button>
+                meSuper && (
+                  <Button onClick={() => setCreating(true)}>
+                    <UserPlus /> Add a staff member
+                  </Button>
+                )
               }
             />
           </div>
@@ -535,15 +547,18 @@ export function StaffAdmin() {
         )}
       </Item>
 
-      {/* Mobile primary action, above the tab bar */}
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t bg-background/95 px-4 py-3 backdrop-blur-sm md:hidden">
-        <Button className="w-full" onClick={() => setCreating(true)}>
-          <UserPlus /> Add a staff member
-        </Button>
-      </div>
-      <div className="h-16 md:hidden" aria-hidden />
-
-      <NewStaff open={creating} onOpenChange={setCreating} />
+      {meSuper && (
+        <>
+          {/* Mobile primary action, above the tab bar */}
+          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t bg-background/95 px-4 py-3 backdrop-blur-sm md:hidden">
+            <Button className="w-full" onClick={() => setCreating(true)}>
+              <UserPlus /> Add a staff member
+            </Button>
+          </div>
+          <div className="h-16 md:hidden" aria-hidden />
+          <NewStaff open={creating} onOpenChange={setCreating} />
+        </>
+      )}
       <ActionDialog action={action} onClose={() => setAction(null)} />
     </Stagger>
   );

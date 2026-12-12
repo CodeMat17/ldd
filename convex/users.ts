@@ -18,9 +18,9 @@ const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 // ── Convex Auth callbacks ────────────────────────────────────────────────
 
 /**
- * Called by Convex Auth when someone signs up on the sign-in page.
- * Only the very first account can be created that way; it becomes the
- * administrator. Every later account is created by an administrator.
+ * Required by Convex Auth's sign-up flow. Self-registration is closed (the
+ * sign-up function is not exported in auth.ts), so this always refuses as a
+ * second guard.
  */
 export const createUser = internalMutation({
   args: {
@@ -30,18 +30,8 @@ export const createUser = internalMutation({
     }),
   },
   returns: v.id("users"),
-  handler: async (ctx) => {
-    const anyUser = await ctx.db.query("users").first();
-    if (anyUser !== null) {
-      throw new ConvexError(
-        "Registration is closed. Ask an administrator for an account.",
-      );
-    }
-    return await ctx.db.insert("users", {
-      role: "admin",
-      superAdmin: true,
-      createdAt: Date.now(),
-    });
+  handler: async () => {
+    throw new ConvexError("Registration is closed. Ask a super admin for an account.");
   },
 });
 
@@ -75,12 +65,6 @@ export const onSignIn = internalMutation({
 });
 
 // ── Current user ─────────────────────────────────────────────────────────
-
-/** True until the first administrator account exists. */
-export const needsSetup = query({
-  args: {},
-  handler: async (ctx) => (await ctx.db.query("users").first()) === null,
-});
 
 export const me = query({
   args: {},
@@ -184,35 +168,56 @@ async function issueTempPassword(ctx: MutationCtx, userId: Id<"users">) {
   return { tempPassword, expiresAt };
 }
 
-/** Create a staff account with a temporary password that works for 24 hours. */
+/** Insert an account with a username and a 24-hour temporary password. */
+async function insertAccount(
+  ctx: MutationCtx,
+  args: { name: string; username: string },
+  fields: Pick<Doc<"users">, "role" | "superAdmin" | "createdBy">,
+) {
+  const name = args.name.trim();
+  const username = args.username.trim().toLowerCase();
+  if (name.length < 2) throw new ConvexError("Enter the staff member's full name.");
+  if (!USERNAME_RE.test(username)) {
+    throw new ConvexError(
+      "Usernames are 3–32 characters: lower-case letters, digits, dots, hyphens or underscores.",
+    );
+  }
+  const taken = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, { username });
+  if (taken !== null) throw new ConvexError("That username is already in use.");
+
+  const userId = await ctx.db.insert("users", {
+    name: name.slice(0, 80),
+    createdAt: Date.now(),
+    ...fields,
+  });
+  const named = await ctx.runMutation(components.authUsername.public.setUsername, { userId, username });
+  if (!named.success) {
+    // Throwing rolls the whole mutation back, including the insert above.
+    throw new ConvexError("That username cannot be used.");
+  }
+  const temp = await issueTempPassword(ctx, userId);
+  return { userId, username, name, ...temp };
+}
+
+/** Create a staff account with a temporary password that works for 24 hours. Super admins only. */
 export const createStaff = mutation({
   args: { name: v.string(), username: v.string(), role },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
-    const name = args.name.trim();
-    const username = args.username.trim().toLowerCase();
-    if (name.length < 2) throw new ConvexError("Enter the staff member's full name.");
-    if (!USERNAME_RE.test(username)) {
-      throw new ConvexError(
-        "Usernames are 3–32 characters: lower-case letters, digits, dots, hyphens or underscores.",
-      );
-    }
-    const taken = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, { username });
-    if (taken !== null) throw new ConvexError("That username is already in use.");
+    const creator = await requireSuperAdmin(ctx);
+    return await insertAccount(ctx, args, { role: args.role, createdBy: creator._id });
+  },
+});
 
-    const userId = await ctx.db.insert("users", {
-      name: name.slice(0, 80),
-      role: args.role,
-      createdAt: Date.now(),
-      createdBy: admin._id,
-    });
-    const named = await ctx.runMutation(components.authUsername.public.setUsername, { userId, username });
-    if (!named.success) {
-      // Throwing rolls the whole mutation back, including the insert above.
-      throw new ConvexError("That username cannot be used.");
-    }
-    const temp = await issueTempPassword(ctx, userId);
-    return { userId, username, name, ...temp };
+/**
+ * Create a super admin from the CLI or the Convex dashboard; the app cannot call it.
+ * This is how the first account on a new deployment is made, now that sign-up is closed:
+ *   npx convex run users:createSuperAdmin '{"name":"Full Name","username":"jdoe"}'
+ * Returns a 24-hour temporary password, to be changed at first sign-in.
+ */
+export const createSuperAdmin = internalMutation({
+  args: { name: v.string(), username: v.string() },
+  handler: async (ctx, args) => {
+    return await insertAccount(ctx, args, { role: "admin", superAdmin: true });
   },
 });
 
