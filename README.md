@@ -34,3 +34,34 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Deploying to Cloudflare Workers
+
+The app runs on Cloudflare Workers through [OpenNext](https://opennext.js.org/cloudflare). The config is in `wrangler.jsonc` and `open-next.config.ts`.
+
+### From GitHub (Workers Builds)
+
+1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Import a repository** and pick this repo.
+2. Name the Worker **`ldd`**, the same as `name` in `wrangler.jsonc`.
+3. Build settings:
+   - Build command: `yarn opennextjs-cloudflare build`
+   - Deploy command: `yarn opennextjs-cloudflare deploy`
+   - Root directory: `/`
+4. Under **Build variables**, add `NEXT_PUBLIC_CONVEX_URL`, set to the production Convex URL. It is inlined at build time, so the build fails without it.
+
+Cloudflare detects Yarn 1 from `yarn.lock`.
+
+### From your machine
+
+```bash
+yarn preview   # build and run in the local Workers runtime
+yarn deploy    # build and deploy (runs `wrangler login` the first time)
+```
+
+### Convex
+
+- Deploy the backend to production with `npx convex deploy`. Use that deployment's URL for `NEXT_PUBLIC_CONVEX_URL`.
+- Copy any environment variables from the dev deployment to production. `npx convex env list` shows them.
+- Create the first account on production with `users:createSuperAdmin`.
+
+> Cache Components (`cacheComponents`) is turned off: OpenNext on Cloudflare does not support it yet, and pages hang in the Worker when it is on.
