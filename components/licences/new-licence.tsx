@@ -21,26 +21,30 @@ import {
   type RegistrationForm,
 } from "./registration-fields";
 import { ResponsiveOverlay } from "@/components/ldd/responsive-overlay";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
-import { SERIAL_DIGITS, licencePrefix, serialError } from "@/convex/lib/domain";
+import { SERIAL_DIGITS, licenceCodePrefix } from "@/convex/lib/domain";
+import { LicenceNoField, licenceNoPartsError, type LicenceNoParts } from "./licence-no-field";
 
-type Form = { registration: RegistrationForm; serial: string; particulars: ParticularsForm };
-const EMPTY: Form = { registration: EMPTY_REGISTRATION, serial: "", particulars: EMPTY_PARTICULARS };
+type Form = { registration: RegistrationForm; number: LicenceNoParts; particulars: ParticularsForm };
+const emptyForm = (): Form => ({
+  registration: EMPTY_REGISTRATION,
+  number: { year: String(new Date().getFullYear()), serial: "" },
+  particulars: EMPTY_PARTICULARS,
+});
 
 export function NewLicence({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const submit = useMutation(api.licences.submit);
-  const [form, setForm] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<Form>(emptyForm);
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
 
   const rErrors = registrationErrors(form.registration);
   const pErrors = particularsErrors(form.particulars);
   // The number is optional: it can be filled in later if it is not known yet.
-  const sError = form.serial.trim() ? serialError(form.serial) : null;
+  const sError = licenceNoPartsError(form.number);
   const valid = Object.keys(rErrors).length === 0 && Object.keys(pErrors).length === 0 && !sError;
   const { category: cat, licenceType: type } = form.registration;
-  const prefix = cat ? licencePrefix(cat, type ?? undefined, new Date().getFullYear()) : "NFVCB/…/";
+  const codePrefix = cat ? licenceCodePrefix(cat, type ?? undefined) : "NFVCB/…/";
 
   async function onSubmit(e?: React.FormEvent) {
     e?.preventDefault();
@@ -54,11 +58,12 @@ export function NewLicence({ open, onOpenChange }: { open: boolean; onOpenChange
         category,
         licenceType: licenceType ?? undefined,
         state,
-        serial: form.serial.trim() || undefined,
+        serial: form.number.serial.trim() || undefined,
+        year: Number(form.number.year),
         ...particularsArgs(form.particulars),
       });
       toast.success("Submitted for approval", { description: holder.trim() });
-      setForm(EMPTY);
+      setForm(emptyForm());
       setTouched(false);
       onOpenChange(false);
     } catch (err) {
@@ -98,31 +103,22 @@ export function NewLicence({ open, onOpenChange }: { open: boolean; onOpenChange
           <Label htmlFor="serial">
             Licence number <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
-          <InputGroup className="h-11 bg-surface md:h-9">
-            <InputGroupAddon className="pl-3 tabular-nums">{prefix}</InputGroupAddon>
-            <InputGroupInput
-              id="serial"
-              value={form.serial}
-              onChange={(e) =>
-                setForm({ ...form, serial: e.target.value.replace(/\D/g, "").slice(0, SERIAL_DIGITS) })
-              }
-              placeholder="000000"
-              inputMode="numeric"
-              maxLength={SERIAL_DIGITS}
-              autoComplete="off"
-              className="h-full pl-0.5 tabular-nums"
-              aria-invalid={(touched && !!sError) || undefined}
-              aria-describedby="serial-hint"
-            />
-          </InputGroup>
+          <LicenceNoField
+            id="serial"
+            codePrefix={codePrefix}
+            value={form.number}
+            onChange={(number) => setForm({ ...form, number })}
+            invalid={touched && !!sError}
+            describedBy="serial-hint"
+          />
           {touched && sError ? (
             <p className="text-[13px] font-semibold text-band-due30-fg" role="alert">
               {sError}
             </p>
           ) : (
             <p id="serial-hint" className="text-[13px] text-muted-foreground">
-              Enter the {SERIAL_DIGITS}-digit serial printed on the licence. The rest follows from the category,
-              type and year. Leave it blank if the number is not known yet.
+              NFVCB and the code follow from the category and type. The year is this year: change it for a
+              back-dated licence. Enter the {SERIAL_DIGITS}-digit serial, or leave it blank if it is not known yet.
             </p>
           )}
         </div>

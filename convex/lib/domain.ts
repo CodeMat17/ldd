@@ -119,10 +119,15 @@ export function licenceLabel(l: { category: Category; licenceType?: LicenceType 
   return l.licenceType ? `${l.licenceType} ${l.category.toLowerCase()}` : l.category;
 }
 
-/** e.g. NFVCB/DST-NAT/2026/ or NFVCB/VWC/2026/ */
-export function licencePrefix(category: Category, type: LicenceType | undefined, year: number) {
+/** The part of a licence number the system sets from the category and type, e.g. NFVCB/DST-NAT/ or NFVCB/VWC/ */
+export function licenceCodePrefix(category: Category, type: LicenceType | undefined) {
   const code = CATEGORY_CODE[category] + (type ? `-${TYPE_CODE[type]}` : "");
-  return `NFVCB/${code}/${year}/`;
+  return `NFVCB/${code}/`;
+}
+
+/** e.g. NFVCB/DST-NAT/2026/ or NFVCB/VWC/2026/ */
+export function licencePrefix(category: Category, type: LicenceType | undefined, year: number | string) {
+  return `${licenceCodePrefix(category, type)}${year}/`;
 }
 
 /** The last part of a licence number: exactly six digits, entered by staff, e.g. 000417. */
@@ -136,8 +141,32 @@ export function serialError(serial: string): string | null {
   return SERIAL_RE.test(s) ? null : `The serial number must be exactly ${SERIAL_DIGITS} digits, e.g. 000417.`;
 }
 
+/**
+ * The year in a licence number. It defaults to the year of issue and can be changed
+ * for a back-dated licence, but never to a year still to come.
+ */
+export const FIRST_LICENCE_YEAR = 1990;
+
+/** Returns an error message, or null when the year is valid. */
+export function licenceYearError(year: string | number, now = Date.now()): string | null {
+  const s = String(year).trim();
+  const latest = new Date(now).getFullYear();
+  if (!/^\d{4}$/.test(s)) return "Enter the year as four digits, e.g. 2025.";
+  const y = Number(s);
+  if (y > latest) return `The year cannot be later than ${latest}.`;
+  if (y < FIRST_LICENCE_YEAR) return `The year cannot be earlier than ${FIRST_LICENCE_YEAR}.`;
+  return null;
+}
+
 /** A whole licence number, e.g. NFVCB/DST-NAT/2026/000417 or NFVCB/SUB/2025/000004. */
 const LICENCE_NO_RE = new RegExp(`^NFVCB/[A-Z]{3}(-[A-Z]{3})?/\\d{4}/\\d{${SERIAL_DIGITS}}$`);
+
+/** The year and serial of a well-formed licence number, or null for any other format. */
+export function splitLicenceNo(no: string | undefined): { year: string; serial: string } | null {
+  if (!no || !LICENCE_NO_RE.test(no)) return null;
+  const parts = no.split("/");
+  return { year: parts[2], serial: parts[3] };
+}
 
 export const normalizeLicenceNo = (no: string) => no.trim().toUpperCase();
 

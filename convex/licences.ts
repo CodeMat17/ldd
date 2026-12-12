@@ -16,9 +16,8 @@ import {
   daysLeft,
   hasScreens,
   isSuperAdmin,
-  licenceNoError,
   licencePrefix,
-  normalizeLicenceNo,
+  licenceYearError,
   screenChangeKind,
   serialError,
   zoneOfState,
@@ -230,20 +229,25 @@ export const get = query({
 });
 
 /**
- * Builds the licence number from the entered serial, and checks that it is valid and not already taken.
+ * Builds the licence number: NFVCB and the code come from the category and type, the year and
+ * serial are entered by staff. Checks that it is valid and not already taken (except by `self`).
  * A blank serial means the number is not known yet: the licence is recorded without one.
  */
 async function licenceNoFor(
   ctx: MutationCtx,
   cat: Doc<"licences">["category"],
   type: Doc<"licences">["licenceType"],
+  year: number,
   rawSerial: string | undefined,
+  self?: Id<"licences">,
 ) {
   if (!rawSerial?.trim()) return undefined;
+  const yearError = licenceYearError(year);
+  if (yearError) throw new ConvexError(yearError);
   const error = serialError(rawSerial);
   if (error) throw new ConvexError(error);
-  const licenceNo = licencePrefix(cat, type, new Date().getFullYear()) + rawSerial.trim();
-  await assertLicenceNoFree(ctx, licenceNo);
+  const licenceNo = licencePrefix(cat, type, year) + rawSerial.trim();
+  await assertLicenceNoFree(ctx, licenceNo, self);
   return licenceNo;
 }
 
@@ -275,9 +279,11 @@ export const submit = mutation({
     state: v.string(),
     /** The six-digit last part of the licence number, entered by staff. Blank when not known yet. */
     serial: v.optional(v.string()),
+    /** The year in the licence number. Defaults to this year; earlier for a back-dated licence. */
+    year: v.optional(v.number()),
     ...particulars,
   },
-  handler: async (ctx, { serial, ...args }) => {
+  handler: async (ctx, { serial, year, ...args }) => {
     const user = await requireUser(ctx);
     const holder = args.holder.trim();
     if (holder.length < 3) throw new ConvexError("Enter the licence holder's name.");
@@ -287,7 +293,13 @@ export const submit = mutation({
     const z = zoneOfState(args.state);
     if (!z) throw new ConvexError("Choose a valid state.");
 
-    const licenceNo = await licenceNoFor(ctx, args.category, args.licenceType, serial);
+    const licenceNo = await licenceNoFor(
+      ctx,
+      args.category,
+      args.licenceType,
+      year ?? new Date().getFullYear(),
+      serial,
+    );
 
     const now = Date.now();
     const id = await ctx.db.insert("licences", {
@@ -433,7 +445,8 @@ async function assertLicenceNoFree(ctx: MutationCtx, licenceNo: string, self?: I
 
 /**
  * Update a licence's registration and particulars. Send every field: a blank or missing particular is cleared.
- * `licenceNo` is optional: leave it out to keep the number. Any staff member can fill in a missing number;
+ * `number` is optional: leave it out to keep the number. Only its year and serial are sent; NFVCB and the
+ * code are set from the category and type. Any staff member can fill in a missing number;
  * only a super admin can change one that is recorded, and it can be corrected but not removed.
  * Any staff member can correct the holder and state. Only an administrator can change the category or
  * licence type; the licence number keeps the code it was issued with.
@@ -447,27 +460,23 @@ export const update = mutation({
     category,
     licenceType: v.optional(licenceType),
     state: v.string(),
-    licenceNo: v.optional(v.string()),
+    number: v.optional(v.object({ year: v.number(), serial: v.string() })),
     ...particulars,
   },
   handler: async (
     ctx,
-    { id, holder: rawHolder, category: cat, licenceType: type, state, licenceNo: rawNo, ...input },
+    { id, holder: rawHolder, category: cat, licenceType: type, state, number, ...input },
   ) => {
     const user = await requireUser(ctx);
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("Licence not found.");
 
-    const licenceNo = rawNo === undefined ? l.licenceNo : normalizeLicenceNo(rawNo) || undefined;
+    // A blank serial keeps the number as it is (or leaves the licence without one).
+    const entered = number && (await licenceNoFor(ctx, cat, type, number.year, number.serial, id));
+    const licenceNo = entered ?? l.licenceNo;
     const noChanged = licenceNo !== l.licenceNo;
-    if (noChanged) {
-      if (l.licenceNo !== undefined && !isSuperAdmin(user)) {
-        throw new ConvexError("Only a super admin can change the licence number.");
-      }
-      if (licenceNo === undefined) throw new ConvexError("A recorded licence number cannot be removed, only corrected.");
-      const noError = licenceNoError(licenceNo);
-      if (noError) throw new ConvexError(noError);
-      await assertLicenceNoFree(ctx, licenceNo, id);
+    if (noChanged && l.licenceNo !== undefined && !isSuperAdmin(user)) {
+      throw new ConvexError("Only a super admin can change the licence number.");
     }
 
     const holder = rawHolder.trim();

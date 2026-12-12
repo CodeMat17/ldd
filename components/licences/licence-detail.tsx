@@ -29,10 +29,12 @@ import {
   TYPES_BY_CATEGORY,
   hasScreens,
   isSuperAdmin,
-  licenceNoError,
-  normalizeLicenceNo,
+  licenceCodePrefix,
+  licencePrefix,
   showLicenceNo,
+  splitLicenceNo,
 } from "@/convex/lib/domain";
+import { LicenceNoField, licenceNoPartsError, type LicenceNoParts } from "./licence-no-field";
 import { KindChip, ScreenChangeDialog } from "./screen-change";
 import {
   ParticularsFields,
@@ -239,7 +241,9 @@ export function LicenceDetail({
   /** The registration and particulars being edited, or null when viewing. */
   const [editing, setEditing] = useState<{
     registration: RegistrationForm;
-    licenceNo: string;
+    number: LicenceNoParts;
+    /** Set once the year or serial is changed; until then the recorded number is kept as it is. */
+    numberEdited: boolean;
     particulars: ParticularsForm;
   } | null>(null);
   const [editTouched, setEditTouched] = useState(false);
@@ -253,17 +257,24 @@ export function LicenceDetail({
   const declared = l ? DECLARED_SCREENS.filter((k) => l[k] !== undefined) : [];
   // Anyone can fill in a missing number; only a super admin can change a recorded one.
   const canEditNo = isSuper || (l !== undefined && l.licenceNo === undefined);
-  const enteredNo = editing ? normalizeLicenceNo(editing.licenceNo) : "";
-  // Checked only when changed, so older numbers in another format can still be saved as they are.
-  // Left blank on a licence without a number, it stays without one.
-  const noError =
-    editing && canEditNo && l && enteredNo !== (l.licenceNo ?? "")
-      ? enteredNo === "" && l.licenceNo !== undefined
-        ? "A recorded licence number cannot be removed, only corrected."
-        : enteredNo === ""
-          ? null
-          : licenceNoError(editing.licenceNo)
-      : null;
+  // NFVCB and the code come from the category and type; staff enter the year and serial.
+  // Until the year or serial is touched, the recorded number is shown and kept as it is.
+  const editCat = editing?.registration.category;
+  const editType = editing?.registration.licenceType ?? undefined;
+  const recordedCode = l?.licenceNo && splitLicenceNo(l.licenceNo) ? l.licenceNo.split("/").slice(0, 2).join("/") + "/" : null;
+  const codePrefix =
+    editing && !editing.numberEdited && recordedCode
+      ? recordedCode
+      : editCat
+        ? licenceCodePrefix(editCat, editType)
+        : "NFVCB/…/";
+  // A blank serial keeps the recorded number, or leaves the licence without one.
+  const enteredNo =
+    editing?.numberEdited && editCat && editing.number.serial.trim()
+      ? licencePrefix(editCat, editType, editing.number.year) + editing.number.serial.trim()
+      : undefined;
+  const noChanged = enteredNo !== undefined && enteredNo !== l?.licenceNo;
+  const noError = editing?.numberEdited && canEditNo ? licenceNoPartsError(editing.number) : null;
   const editErrors = editing
     ? {
         ...registrationErrors(editing.registration, declared.length > 0),
@@ -303,8 +314,11 @@ export function LicenceDetail({
         category,
         licenceType: licenceType ?? undefined,
         state,
-        // Only those who may edit the number send it; everyone else keeps the recorded one.
-        licenceNo: canEditNo ? enteredNo : undefined,
+        // Only a changed number is sent, and only by those who may edit it.
+        number:
+          canEditNo && noChanged
+            ? { year: Number(editing.number.year), serial: editing.number.serial.trim() }
+            : undefined,
         ...args,
       });
       toast.success("Details saved", { description: holder.trim() });
@@ -389,7 +403,9 @@ export function LicenceDetail({
       <Button variant="outline" className="flex-auto" onClick={() =>
           setEditing({
             registration: registrationFromLicence(l),
-            licenceNo: l.licenceNo ?? "",
+            // A recorded number fills in its own year and serial; otherwise the year of issue.
+            number: splitLicenceNo(l.licenceNo) ?? { year: String(new Date(l.issuedAt).getFullYear()), serial: "" },
+            numberEdited: false,
             particulars: particularsFromLicence(l),
           })
         }
@@ -450,27 +466,28 @@ export function LicenceDetail({
                 Licence number
                 {!canEditNo && <Lock className="size-3.5 text-muted-foreground" aria-label="Locked" />}
               </Label>
-              <Input
-                id="licence-no"
-                value={editing.licenceNo}
-                onChange={(e) => setEditing({ ...editing, licenceNo: e.target.value.toUpperCase() })}
-                disabled={!canEditNo}
-                placeholder="NFVCB/CODE/YEAR/000000"
-                autoComplete="off"
-                spellCheck={false}
-                className="tabular-nums"
-                aria-invalid={(editTouched && !!noError) || undefined}
-              />
+              {canEditNo ? (
+                <LicenceNoField
+                  id="licence-no"
+                  codePrefix={codePrefix}
+                  value={editing.number}
+                  onChange={(number) => setEditing({ ...editing, number, numberEdited: true })}
+                  invalid={editTouched && !!noError}
+                  describedBy="licence-no-hint"
+                />
+              ) : (
+                <Input id="licence-no" value={showLicenceNo(l.licenceNo)} disabled className="tabular-nums" />
+              )}
               {editTouched && noError ? (
                 <p className="text-[13px] font-semibold text-band-due30-fg" role="alert">
                   {noError}
                 </p>
               ) : (
-                <p className="text-[13px] text-muted-foreground">
+                <p id="licence-no-hint" className="text-[13px] text-muted-foreground">
                   {l.licenceNo === undefined
-                    ? "No number is recorded yet. Enter it when it is known, or leave it blank."
+                    ? "No number is recorded yet. NFVCB and the code follow from the category and type, and the year is the year of issue: change it if needed. Enter the serial when it is known, or leave it blank."
                     : isSuper
-                      ? "Each licence number must be unique. The change is recorded in the audit trail."
+                      ? "Changing the year or serial also sets the code from the current category and type. Each licence number must be unique, and the change is recorded in the audit trail."
                       : "Only a super admin can change the licence number."}
                 </p>
               )}
