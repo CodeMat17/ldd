@@ -124,18 +124,18 @@ export function InstallBanner() {
             <div
               role="region"
               aria-label="Install the app"
-              className="mb-5 flex items-center gap-3 rounded-xl border bg-surface p-3 md:mb-6 md:gap-4 md:p-4"
+              className="mb-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-xl border bg-surface p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:items-center md:mb-6 md:gap-x-4 md:p-4"
             >
               <Image
                 src="/icons/icon-192.png"
                 alt=""
                 width={44}
                 height={44}
-                className="size-11 shrink-0 rounded-lg border bg-white"
+                className="size-10 rounded-lg border bg-white sm:size-11"
               />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 self-center">
                 <p className="text-[14px] font-extrabold md:text-[15px]">Install LDD Database</p>
-                <p className="text-[13px] text-muted-foreground md:text-[14px]">
+                <p className="text-[13px] leading-snug text-muted-foreground md:text-[14px]">
                   {mode === "prompt"
                     ? "Open it straight from your home screen or desktop, full screen."
                     : mode === "mac-safari"
@@ -143,10 +143,17 @@ export function InstallBanner() {
                       : "Add it to your Home Screen and open it like any other app."}
                 </p>
               </div>
-              <Button onClick={install} className="shrink-0">
-                <Download /> {mode === "prompt" ? "Install" : "How to"}
+              {/* Phones: full-width button on its own row under the text; sm+: inline before the close button. */}
+              <Button onClick={install} className="order-last col-span-full w-full sm:order-none sm:col-span-1 sm:w-auto">
+                <Download /> {mode === "prompt" ? "Install" : "How to install"}
               </Button>
-              <Button variant="ghost" size="icon" onClick={dismiss} aria-label="Dismiss" className="shrink-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={dismiss}
+                aria-label="Dismiss"
+                className="-mr-1 -mt-1 sm:m-0"
+              >
                 <X />
               </Button>
             </div>
