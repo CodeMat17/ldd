@@ -36,7 +36,12 @@ export const licenceStatus = v.union(
 export default defineSchema({
   users: defineTable({
     name: v.optional(v.string()),
-    role: v.union(v.literal("admin"), v.literal("staff")),
+    /**
+     * viewer: read-only, for occasional visitors such as the Executive Director. They sign in with
+     * the password an administrator gives them (no change is asked for), and access ends at
+     * accessExpiresAt until an administrator grants more.
+     */
+    role: v.union(v.literal("admin"), v.literal("staff"), v.literal("viewer")),
     /**
      * An administrator who can also change licence numbers, create accounts and see the
      * audit trail. Only a system administrator can make or remove one.
@@ -55,6 +60,8 @@ export default defineSchema({
     mustChangePassword: v.optional(v.boolean()),
     /** A temporary password stops working after this time. */
     tempPasswordExpiresAt: v.optional(v.number()),
+    /** Viewers only: sign-in and every function stop working after this time. */
+    accessExpiresAt: v.optional(v.number()),
     createdBy: v.optional(v.id("users")),
   }),
 
@@ -183,6 +190,7 @@ export default defineSchema({
       v.literal("systemAdminGranted"),
       v.literal("systemAdminRemoved"),
       v.literal("passwordReset"),
+      v.literal("accessExtended"),
       v.literal("deactivated"),
       v.literal("reactivated"),
       v.literal("deleted"),

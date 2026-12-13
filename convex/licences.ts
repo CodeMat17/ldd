@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { category, licenceType, zone } from "./schema";
-import { actorName, actorOf, requireAdmin, requireSuperAdmin, requireUser, type Actor } from "./lib/auth";
+import { actorName, actorOf, requireAdmin, requireEditor, requireSuperAdmin, requireUser, type Actor } from "./lib/auth";
 import { withActorInfo } from "./lib/staffLog";
 import {
   DAY_MS,
@@ -284,7 +284,7 @@ export const submit = mutation({
     ...particulars,
   },
   handler: async (ctx, { serial, year, ...args }) => {
-    const user = await requireUser(ctx);
+    const user = await requireEditor(ctx);
     const holder = args.holder.trim();
     if (holder.length < 3) throw new ConvexError("Enter the licence holder's name.");
     const details = cleanParticulars(args, args.category);
@@ -467,7 +467,7 @@ export const update = mutation({
     ctx,
     { id, holder: rawHolder, category: cat, licenceType: type, state, number, ...input },
   ) => {
-    const user = await requireUser(ctx);
+    const user = await requireEditor(ctx);
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("Licence not found.");
 

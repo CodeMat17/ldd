@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   },
   description:
     "Licence database of the NFVCB Library & Documentation Department.",
+  applicationName: "LDD Database",
+  // iOS: open full screen from the Home Screen, with "LDD" under the icon.
+  appleWebApp: { capable: true, title: "LDD", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

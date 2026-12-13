@@ -3,17 +3,29 @@ import { internalMutation, mutation, query, type MutationCtx } from "./_generate
 import { components } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireAccount, requireAdmin, requireSuperAdmin, requireSystemAdmin } from "./lib/auth";
-import { isSuperAdmin, isSystemAdmin } from "./lib/domain";
+import {
+  VIEWER_ACCESS_ENDED,
+  requireAccount,
+  requireAdmin,
+  requireSuperAdmin,
+  requireSystemAdmin,
+  viewerAccessEnded,
+} from "./lib/auth";
+import { isSuperAdmin, isSystemAdmin, isViewer } from "./lib/domain";
 import { logStaffChange, type StaffChangeBy } from "./lib/staffLog";
 import {
   MIN_PASSWORD_LENGTH,
   TEMP_PASSWORD_TTL_MS,
+  VIEWER_ACCESS_TTL_MS,
   generateTempPassword,
   passwordErrorText,
 } from "./lib/password";
 
+/** Roles an account can be moved between. A viewer stays a viewer: make a new account instead. */
 const role = v.union(v.literal("admin"), v.literal("staff"));
+/** Roles a new account can be created with. */
+const newRole = v.union(v.literal("admin"), v.literal("staff"), v.literal("viewer"));
+const ROLE_ORDER = { admin: 0, staff: 1, viewer: 2 } as const;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
 // ── Convex Auth callbacks ────────────────────────────────────────────────
@@ -52,6 +64,7 @@ export const onSignIn = internalMutation({
     if (user.disabled) {
       throw new ConvexError("This account has been deactivated. Contact an administrator.");
     }
+    if (viewerAccessEnded(user)) throw new ConvexError(VIEWER_ACCESS_ENDED);
     if (
       user.mustChangePassword &&
       user.tempPasswordExpiresAt !== undefined &&
@@ -145,6 +158,9 @@ export const listStaff = query({
             ? ("expired" as const)
             : ("temporary" as const),
         tempPasswordExpiresAt: u.mustChangePassword ? u.tempPasswordExpiresAt : undefined,
+        /** Viewers only: when their current access ends. */
+        accessExpiresAt: isViewer(u) ? (u.accessExpiresAt ?? 0) : undefined,
+        accessEnded: isViewer(u) && (u.accessExpiresAt ?? 0) < now,
       })),
     );
     return rows.sort(
@@ -152,7 +168,7 @@ export const listStaff = query({
         Number(a.disabled) - Number(b.disabled) ||
         Number(b.systemAdmin) - Number(a.systemAdmin) ||
         Number(b.superAdmin) - Number(a.superAdmin) ||
-        (a.role === b.role ? 0 : a.role === "admin" ? -1 : 1) ||
+        ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
         a.name.localeCompare(b.name),
     );
   },
@@ -166,9 +182,17 @@ async function issueTempPassword(ctx: MutationCtx, userId: Id<"users">) {
     minimumLength: MIN_PASSWORD_LENGTH,
   });
   if (!set.success) throw new Error("Could not set the temporary password: " + set.userError.error);
+  const user = await ctx.db.get(userId);
+  if (isViewer(user)) {
+    // A viewer keeps the password they are given: no change is asked for. Instead the whole
+    // account works for 24 hours, and an administrator can grant more (extendAccess).
+    const expiresAt = Date.now() + VIEWER_ACCESS_TTL_MS;
+    await ctx.db.patch(userId, { mustChangePassword: false, tempPasswordExpiresAt: undefined, accessExpiresAt: expiresAt });
+    return { tempPassword, expiresAt, viewer: true };
+  }
   const expiresAt = Date.now() + TEMP_PASSWORD_TTL_MS;
   await ctx.db.patch(userId, { mustChangePassword: true, tempPasswordExpiresAt: expiresAt });
-  return { tempPassword, expiresAt };
+  return { tempPassword, expiresAt, viewer: false };
 }
 
 /** Insert an account with a username and a 24-hour temporary password. */
@@ -200,17 +224,26 @@ async function insertAccount(
     throw new ConvexError("That username cannot be used.");
   }
   const temp = await issueTempPassword(ctx, userId);
-  const level = fields.systemAdmin ? "System admin" : fields.superAdmin ? "Super admin" : fields.role === "admin" ? "Administrator" : "Staff";
+  const level = fields.systemAdmin
+    ? "System admin"
+    : fields.superAdmin
+      ? "Super admin"
+      : fields.role === "admin"
+        ? "Administrator"
+        : fields.role === "viewer"
+          ? "Viewer (read-only)"
+          : "Staff";
   await logStaffChange(ctx, "created", (await ctx.db.get(userId))!, by, `As ${level.toLowerCase()}`);
   return { userId, username, name, ...temp };
 }
 
 /**
- * Create a staff account with a temporary password that works for 24 hours.
- * Super admins and system administrators only. Only staff or administrators can be created here.
+ * Create an account with a password that works for 24 hours. Super admins and system administrators only.
+ * Staff and administrators must replace the password at first sign-in. A viewer (read-only, e.g. the
+ * Executive Director) keeps it, and the account itself stops working after 24 hours until access is extended.
  */
 export const createStaff = mutation({
-  args: { name: v.string(), username: v.string(), role },
+  args: { name: v.string(), username: v.string(), role: newRole },
   handler: async (ctx, args) => {
     const creator = await requireSuperAdmin(ctx);
     return await insertAccount(ctx, args, { role: args.role, createdBy: creator._id }, creator);
@@ -259,7 +292,7 @@ export const grantSystemAdmin = internalMutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
     const userId = await userIdByUsername(ctx, username);
-    await ctx.db.patch(userId, { role: "admin", systemAdmin: true, superAdmin: undefined, disabled: false });
+    await ctx.db.patch(userId, { role: "admin", systemAdmin: true, superAdmin: undefined, disabled: false, accessExpiresAt: undefined });
     await logStaffChange(ctx, "systemAdminGranted", (await ctx.db.get(userId))!, "cli");
   },
 });
@@ -306,6 +339,24 @@ export const resetPassword = mutation({
   },
 });
 
+/**
+ * Give a read-only viewer another 24 hours from now, keeping their current password.
+ * How the LDD Director (or any administrator) answers the Executive Director's request for more time.
+ */
+export const extendAccess = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }) => {
+    const admin = await requireAdmin(ctx);
+    const user = await otherUser(ctx, admin, userId);
+    if (!isViewer(user)) throw new ConvexError("Only read-only accounts have timed access.");
+    if (user.disabled) throw new ConvexError("Reactivate the account first.");
+    const expiresAt = Date.now() + VIEWER_ACCESS_TTL_MS;
+    await ctx.db.patch(userId, { accessExpiresAt: expiresAt });
+    await logStaffChange(ctx, "accessExtended", user, admin, "24 hours");
+    return { expiresAt };
+  },
+});
+
 export const setRole = mutation({
   args: { userId: v.id("users"), role },
   handler: async (ctx, { userId, role }) => {
@@ -313,6 +364,9 @@ export const setRole = mutation({
     const user = await otherUser(ctx, admin, userId);
     if (isSystemAdmin(user)) {
       throw new ConvexError("System administrators are managed from the CLI.");
+    }
+    if (isViewer(user)) {
+      throw new ConvexError("A read-only account cannot change role. Create a staff account instead.");
     }
     if (role === "staff" && isSuperAdmin(user)) {
       throw new ConvexError("Remove super admin first, then change them to staff.");
@@ -349,7 +403,7 @@ export const grantSuperAdmin = internalMutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
     const userId = await userIdByUsername(ctx, username);
-    await ctx.db.patch(userId, { role: "admin", superAdmin: true });
+    await ctx.db.patch(userId, { role: "admin", superAdmin: true, accessExpiresAt: undefined });
     await logStaffChange(ctx, "superAdminGranted", (await ctx.db.get(userId))!, "cli");
   },
 });

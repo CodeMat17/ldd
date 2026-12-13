@@ -29,6 +29,7 @@ import {
   TYPES_BY_CATEGORY,
   hasScreens,
   isSuperAdmin,
+  isViewer,
   licenceCodePrefix,
   licencePrefix,
   showLicenceNo,
@@ -398,7 +399,7 @@ export function LicenceDetail({
         Save details
       </Button>
     </>
-  ) : l ? (
+  ) : l && isViewer(me) ? undefined : l ? (
     <>
       <Button variant="outline" className="flex-auto" onClick={() =>
           setEditing({

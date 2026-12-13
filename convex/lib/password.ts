@@ -3,6 +3,8 @@
 const ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export const TEMP_PASSWORD_TTL_MS = 24 * 60 * 60 * 1000;
+/** How long a viewer's access lasts each time it is granted. */
+export const VIEWER_ACCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const MIN_PASSWORD_LENGTH = 10;
 
 /** 12 random characters in three groups, e.g. "kq7M-2xPd-9tRw". */

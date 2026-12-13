@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-NG">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Offline · LDD Database</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: #fbfaf6; color: #1c2420;
+      }
+      @media (prefers-color-scheme: dark) { body { background: #0f1a16; color: #e9efe9; } p { color: #a5b2ab; } }
+      main { max-width: 360px; text-align: center; }
+      img { width: 72px; height: 72px; border-radius: 16px; }
+      h1 { margin: 20px 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+      p { margin: 0 0 24px; color: #5d6b64; line-height: 1.5; }
+      button {
+        min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; cursor: pointer;
+        font: inherit; font-weight: 700; background: #1f6b4a; color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="" />
+      <h1>You're offline</h1>
+      <p>LDD Database needs an internet connection. Check your connection and try again.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

@@ -6,7 +6,7 @@ import { ChevronRight, FileSearch, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { LicenceRow } from "@/convex/licences";
-import { BANDS, licenceLabel, showLicenceNo, type Band } from "@/convex/lib/domain";
+import { BANDS, isViewer, licenceLabel, showLicenceNo, type Band } from "@/convex/lib/domain";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -119,7 +119,7 @@ export function LicenceRegister({
   description,
   allowedBands = BANDS,
   emptyMessage,
-  canCreate = false,
+  canCreate: allowCreate = false,
 }: {
   eyebrow: string;
   title: string;
@@ -146,6 +146,8 @@ export function LicenceRegister({
   };
   const result = useQuery(api.licences.list, args);
   const me = useQuery(api.users.me);
+  // Read-only viewers never see the way to record a licence.
+  const canCreate = allowCreate && me != null && !isViewer(me);
 
   const filtered =
     filters.search || filters.zone !== "all" || filters.category !== "all" || filters.bands.length > 0 || filters.revoked;

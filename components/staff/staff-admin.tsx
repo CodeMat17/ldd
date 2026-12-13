@@ -5,7 +5,9 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import {
+  Clock,
   Crown,
+  Eye,
   History,
   KeyRound,
   Loader2,
@@ -52,11 +54,18 @@ import { TempPasswordCard } from "@/components/ldd/temp-password";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Role = "admin" | "staff";
+type Role = "admin" | "staff" | "viewer";
 type Row = NonNullable<ReturnType<typeof useQuery<typeof api.users.listStaff>>>[number];
-type Issued = { name: string; username: string | null; tempPassword: string; expiresAt: number };
+type Issued = { name: string; username: string | null; tempPassword: string; expiresAt: number; viewer?: boolean };
 
-const roleItems = { staff: "Staff", admin: "Administrator" };
+const roleItems = { staff: "Staff", admin: "Administrator", viewer: "Viewer (read-only)" };
+
+const ROLE_HELP: Record<Role, string> = {
+  staff: "Staff record and renew licences. They choose their own password at first sign-in.",
+  admin: "Administrators also approve, revoke and manage accounts. They choose their own password at first sign-in.",
+  viewer:
+    "For the Executive Director and other occasional visitors: the dashboard and the register, read-only. No password change is asked for. Access lasts 24 hours; give more time from this page when asked.",
+};
 
 function errorText(e: unknown, fallback: string) {
   return e instanceof ConvexError && typeof e.data === "string" ? e.data : fallback;
@@ -81,17 +90,29 @@ function RoleChip({ role, superAdmin, systemAdmin }: { role: Role; superAdmin?: 
             ? "bg-primary text-primary-foreground"
             : role === "admin"
               ? "bg-accent text-primary"
-              : "bg-surface-2 text-muted-foreground",
+              : role === "viewer"
+                ? "border border-gold/60 bg-surface-2 text-foreground"
+                : "bg-surface-2 text-muted-foreground",
       )}
     >
       {systemAdmin ? (
         <ServerCog className="size-3.5" aria-hidden />
       ) : superAdmin ? (
         <Crown className="size-3.5" aria-hidden />
+      ) : role === "viewer" ? (
+        <Eye className="size-3.5" aria-hidden />
       ) : (
         role === "admin" && <ShieldCheck className="size-3.5" aria-hidden />
       )}
-      {systemAdmin ? "System admin" : superAdmin ? "Super admin" : role === "admin" ? "Administrator" : "Staff"}
+      {systemAdmin
+        ? "System admin"
+        : superAdmin
+          ? "Super admin"
+          : role === "admin"
+            ? "Administrator"
+            : role === "viewer"
+              ? "Viewer"
+              : "Staff"}
     </span>
   );
 }
@@ -99,6 +120,19 @@ function RoleChip({ role, superAdmin, systemAdmin }: { role: Role; superAdmin?: 
 function AccountChip({ row }: { row: Row }) {
   if (row.disabled) {
     return <span className="inline-flex h-6 items-center rounded-full band-bg-expired px-2.5 text-[12px] font-bold text-band-expired-fg">Deactivated</span>;
+  }
+  if (row.role === "viewer") {
+    return row.accessEnded ? (
+      <span className="inline-flex h-6 items-center gap-1.5 rounded-full band-bg-expired px-2.5 text-[12px] font-bold text-band-expired-fg">
+        <span className="size-1.5 rounded-full bg-band-expired" aria-hidden />
+        Access ended
+      </span>
+    ) : (
+      <span className="inline-flex h-6 items-center gap-1.5 rounded-full band-bg-valid px-2.5 text-[12px] font-bold text-band-valid-fg">
+        <span className="size-1.5 rounded-full bg-band-valid" aria-hidden />
+        Access open
+      </span>
+    );
   }
   if (row.passwordState === "temporary") {
     return (
@@ -124,7 +158,7 @@ function AccountChip({ row }: { row: Row }) {
   );
 }
 
-type Action = { kind: "reset" | "role" | "super" | "disable" | "enable" | "delete"; row: Row } | null;
+type Action = { kind: "reset" | "extend" | "role" | "super" | "disable" | "enable" | "delete"; row: Row } | null;
 
 function RowMenu({
   row,
@@ -152,12 +186,17 @@ function RowMenu({
         <MoreHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-60">
-        {!row.disabled && (
-          <DropdownMenuItem onClick={() => onAction({ kind: "reset", row })}>
-            <KeyRound /> Generate 24-hour password
+        {!row.disabled && row.role === "viewer" && (
+          <DropdownMenuItem onClick={() => onAction({ kind: "extend", row })}>
+            <Clock /> Give 24 more hours
           </DropdownMenuItem>
         )}
-        {!row.disabled && !row.superAdmin && (
+        {!row.disabled && (
+          <DropdownMenuItem onClick={() => onAction({ kind: "reset", row })}>
+            <KeyRound /> {row.role === "viewer" ? "New password (24 hours)" : "Generate 24-hour password"}
+          </DropdownMenuItem>
+        )}
+        {!row.disabled && !row.superAdmin && row.role !== "viewer" && (
           <DropdownMenuItem onClick={() => onAction({ kind: "role", row })}>
             {row.role === "admin" ? <ShieldOff /> : <ShieldCheck />}
             {row.role === "admin" ? "Change to staff" : "Make administrator"}
@@ -241,7 +280,7 @@ function NewStaff({
       onOpenChange={close}
       eyebrow="Staff accounts"
       title={issued ? "Account created" : "Add a staff member"}
-      description={issued ? undefined : "A temporary password valid for 24 hours is generated for them."}
+      description={issued ? undefined : "A password valid for 24 hours is generated for them."}
       footer={
         issued ? (
           <Button className="flex-1 md:flex-none" onClick={() => close(false)}>
@@ -294,11 +333,12 @@ function NewStaff({
                 <SelectItem value="admin" className="min-h-11 md:min-h-8">
                   Administrator
                 </SelectItem>
+                <SelectItem value="viewer" className="min-h-11 md:min-h-8">
+                  Viewer (read-only)
+                </SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-[13px] text-muted-foreground">
-              Staff record and renew licences. Administrators also approve, revoke and manage accounts.
-            </p>
+            <p className="text-[13px] text-muted-foreground">{ROLE_HELP[role]}</p>
           </div>
           {error && (
             <p role="alert" className="rounded-lg band-bg-due30 px-3 py-2.5 text-[13px] font-semibold text-band-due30-fg">
@@ -314,6 +354,7 @@ function NewStaff({
 
 function ActionDialog({ action, onClose }: { action: Action; onClose: () => void }) {
   const resetPassword = useMutation(api.users.resetPassword);
+  const extendAccess = useMutation(api.users.extendAccess);
   const setRole = useMutation(api.users.setRole);
   const setSuperAdmin = useMutation(api.users.setSuperAdmin);
   const setDisabled = useMutation(api.users.setDisabled);
@@ -336,8 +377,13 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
         setIssued(await resetPassword({ userId: row._id as Id<"users"> }));
         return;
       }
-      if (kind === "role") {
-        const role: Role = row.role === "admin" ? "staff" : "admin";
+      if (kind === "extend") {
+        const { expiresAt } = await extendAccess({ userId: row._id as Id<"users"> });
+        toast.success("Access extended", {
+          description: `${row.name} can sign in with the same password until ${formatDateTime(expiresAt)}.`,
+        });
+      } else if (kind === "role") {
+        const role = row.role === "admin" ? "staff" : "admin";
         await setRole({ userId: row._id as Id<"users">, role });
         toast.success(role === "admin" ? "Now an administrator" : "Now a staff member", { description: row.name });
       } else if (kind === "super") {
@@ -368,10 +414,22 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
 
   const copy = row
     ? {
-        reset: {
-          title: "Generate 24-hour password",
-          body: `${row.name}'s current password stops working immediately. They must choose a new one when they sign in.`,
-          cta: "Generate password",
+        reset:
+          row.role === "viewer"
+            ? {
+                title: "New password (24 hours)",
+                body: `${row.name}'s current password stops working immediately. The new one works straight away for 24 hours, with no change asked for. To give more time without a new password, use “Give 24 more hours” instead.`,
+                cta: "Generate password",
+              }
+            : {
+                title: "Generate 24-hour password",
+                body: `${row.name}'s current password stops working immediately. They must choose a new one when they sign in.`,
+                cta: "Generate password",
+              },
+        extend: {
+          title: "Give 24 more hours",
+          body: `${row.name} will be able to sign in with their current password for the next 24 hours, read-only. After that, access ends again until more time is given.`,
+          cta: "Give 24 hours",
         },
         role: {
           title: row.role === "admin" ? "Change to staff" : "Make administrator",
@@ -414,7 +472,7 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
         {issued ? (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>New temporary password</AlertDialogTitle>
+              <AlertDialogTitle>{issued.viewer ? "New password" : "New temporary password"}</AlertDialogTitle>
             </AlertDialogHeader>
             <TempPasswordCard {...issued} />
             <AlertDialogFooter>
@@ -472,6 +530,7 @@ const CHANGE_LABEL: Record<string, string> = {
   systemAdminGranted: "Made system admin",
   systemAdminRemoved: "System admin removed",
   passwordReset: "24-hour password issued",
+  accessExtended: "Access extended",
   deactivated: "Deactivated",
   reactivated: "Reactivated",
   deleted: "Deleted",
@@ -516,6 +575,9 @@ function StaffChanges() {
 }
 
 function PasswordNote({ row }: { row: Row }) {
+  if (row.role === "viewer" && !row.disabled && row.accessExpiresAt) {
+    return <>{row.accessEnded ? "Access ended" : "Access until"} {formatDateTime(row.accessExpiresAt)}</>;
+  }
   if (row.passwordState === "temporary" && row.tempPasswordExpiresAt) {
     return <>Temporary password valid until {formatDateTime(row.tempPasswordExpiresAt)}</>;
   }

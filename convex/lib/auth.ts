@@ -2,7 +2,14 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { isSuperAdmin, isSystemAdmin } from "./domain";
+import { isSuperAdmin, isSystemAdmin, isViewer } from "./domain";
+
+export const VIEWER_ACCESS_ENDED = "Your 24-hour access has ended. Ask the LDD Director for more time.";
+
+/** A viewer whose access window has passed. Checked at sign-in and in every function. */
+export function viewerAccessEnded(user: Doc<"users">, now = Date.now()) {
+  return isViewer(user) && (user.accessExpiresAt ?? 0) < now;
+}
 
 /** The signed-in, active user, whatever the state of their password. */
 export async function requireAccount(ctx: QueryCtx): Promise<Doc<"users">> {
@@ -11,6 +18,7 @@ export async function requireAccount(ctx: QueryCtx): Promise<Doc<"users">> {
   const user = await ctx.db.get(userId);
   if (user === null) throw new ConvexError("Your account no longer exists.");
   if (user.disabled) throw new ConvexError("This account has been deactivated.");
+  if (viewerAccessEnded(user)) throw new ConvexError(VIEWER_ACCESS_ENDED);
   return user;
 }
 
@@ -20,6 +28,13 @@ export async function requireUser(ctx: QueryCtx): Promise<Doc<"users">> {
   if (user.mustChangePassword) {
     throw new ConvexError("Set a new password before continuing.");
   }
+  return user;
+}
+
+/** Anyone who may change records: staff and administrators, never a read-only viewer. */
+export async function requireEditor(ctx: QueryCtx): Promise<Doc<"users">> {
+  const user = await requireUser(ctx);
+  if (isViewer(user)) throw new ConvexError("This account is read-only.");
   return user;
 }
 

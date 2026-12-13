@@ -182,7 +182,7 @@ export function licenceNoError(no: string): string | null {
 /** How a licence number is shown; some licences have none recorded yet. */
 export const showLicenceNo = (no: string | undefined) => no ?? "No licence number";
 
-type RoleHolder = { role: "admin" | "staff"; superAdmin?: boolean; systemAdmin?: boolean } | null | undefined;
+type RoleHolder = { role: "admin" | "staff" | "viewer"; superAdmin?: boolean; systemAdmin?: boolean } | null | undefined;
 
 /**
  * The top level: can do everything a super admin can, and is the only one who can
@@ -200,9 +200,18 @@ export function isSuperAdmin(u: RoleHolder) {
   return u?.role === "admin" && (u.superAdmin === true || u.systemAdmin === true);
 }
 
+/**
+ * Read-only access, e.g. for the Executive Director: the dashboard and the register, and nothing
+ * that changes a record. Access lasts 24 hours at a time; an administrator grants more.
+ */
+export function isViewer(u: RoleHolder) {
+  return u?.role === "viewer";
+}
+
 /** How a user's access level is named in the app. */
 export function roleLabel(u: RoleHolder) {
   if (!u) return "";
+  if (isViewer(u)) return "Viewer (read-only)";
   if (isSystemAdmin(u)) return "System administrator";
   if (isSuperAdmin(u)) return "Super admin";
   return u.role === "admin" ? "Administrator" : "Staff";

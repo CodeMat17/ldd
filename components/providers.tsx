@@ -8,6 +8,8 @@ import { api } from "@/convex/_generated/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
+// Registers the service worker and catches the one-time install event early.
+import "@/lib/pwa";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 if (!convexUrl) {

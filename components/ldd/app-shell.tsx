@@ -6,9 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { motion } from "framer-motion";
-import { LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, KeyRound, Users } from "lucide-react";
+import { LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Clock, KeyRound, Users, Download } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
-import { isSuperAdmin, roleLabel } from "@/convex/lib/domain";
+import { isSuperAdmin, isViewer, roleLabel } from "@/convex/lib/domain";
+import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { EASE } from "@/lib/bands";
 import { ADMIN_NAV, isActive, navFor } from "./nav";
@@ -28,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ResponsiveOverlay } from "./responsive-overlay";
 import { ChangePasswordForm } from "./change-password";
 import { Mark } from "./wordmark";
+import { InstallBanner, useInstallApp } from "./install-app";
 
 const COLLAPSE_KEY = "ldd.sidebar.collapsed";
 
@@ -45,6 +48,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
   const { signOut } = useAuthActions();
   const router = useRouter();
   const [changing, setChanging] = useState(false);
+  const installApp = useInstallApp();
   return (
     <>
     <DropdownMenu>
@@ -73,6 +77,11 @@ function UserMenu({ compact }: { compact?: boolean }) {
         <DropdownMenuLabel>
           <span className="block text-[13px] font-bold text-foreground">{me?.name ?? "Signed in"}</span>
           <span className="text-[12px]">{roleLabel(me)}</span>
+          {isViewer(me) && me?.accessExpiresAt !== undefined && (
+            <span className="mt-1.5 flex items-center gap-1.5 text-[12px] tabular-nums">
+              <Clock className="size-3.5" aria-hidden /> Access until {formatDateTime(me.accessExpiresAt)}
+            </span>
+          )}
         </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
@@ -81,10 +90,23 @@ function UserMenu({ compact }: { compact?: boolean }) {
             <Users /> Staff accounts
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onClick={() => setChanging(true)}>
-          <KeyRound /> Change password
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {/* A viewer keeps the password they were given; there is nothing to change. */}
+        {!isViewer(me) && (
+          <>
+            <DropdownMenuItem onClick={() => setChanging(true)}>
+              <KeyRound /> Change password
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {installApp.available && (
+          <>
+            <DropdownMenuItem onClick={() => void installApp.install()}>
+              <Download /> Install app
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem
           onClick={async () => {
             await signOut();
@@ -98,6 +120,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
     <ResponsiveOverlay open={changing} onOpenChange={setChanging} eyebrow="Your account" title="Change password">
       <ChangePasswordForm id="menu-change-password" onDone={() => setChanging(false)} />
     </ResponsiveOverlay>
+    {installApp.steps}
     </>
   );
 }
@@ -107,14 +130,16 @@ function Sidebar({
   onToggle,
   isAdmin,
   isSuper,
+  viewer,
 }: {
   collapsed: boolean;
   onToggle: () => void;
   isAdmin: boolean;
   isSuper: boolean;
+  viewer: boolean;
 }) {
   const pathname = usePathname();
-  const main = navFor(isSuper);
+  const main = navFor(isSuper, viewer);
   return (
     <aside
       className={cn(
@@ -185,15 +210,15 @@ function Sidebar({
   );
 }
 
-function BottomTabs({ isSuper }: { isSuper: boolean }) {
+function BottomTabs({ isSuper, viewer }: { isSuper: boolean; viewer: boolean }) {
   const pathname = usePathname();
-  const items = navFor(isSuper);
+  const items = navFor(isSuper, viewer);
   return (
     <nav
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
     >
-      <ul className={cn("grid", items.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
+      <ul className={cn("grid", items.length === 5 ? "grid-cols-5" : items.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
         {items.map((item) => {
           const active = isActive(pathname, item.href);
           return (
@@ -327,6 +352,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [me?.disabled, signOut, router]);
 
+  // A viewer is signed out when their 24-hour access ends, even mid-session. If an administrator
+  // extends it meanwhile, `me` updates and the timer restarts with the new time.
+  const viewerUntil = isViewer(me) ? (me?.accessExpiresAt ?? 0) : null;
+  useEffect(() => {
+    if (viewerUntil === null) return;
+    const end = () =>
+      void signOut().then(() => {
+        toast.info("Your 24-hour access has ended", { description: "Ask the LDD Director for more time." });
+        router.replace("/sign-in");
+      });
+    const ms = viewerUntil - Date.now();
+    if (ms <= 0) {
+      end();
+      return;
+    }
+    // setTimeout cannot wait longer than ~24.8 days; access windows are 24 hours.
+    const t = setTimeout(end, Math.min(ms, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [viewerUntil, signOut, router]);
+
+  const viewer = isViewer(me);
   if (isLoading || !isAuthenticated || me === undefined || me?.disabled) return <ShellSkeleton />;
   if (me?.mustChangePassword) return <FirstPasswordScreen name={me.name} />;
 
@@ -336,6 +382,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         collapsed={collapsed}
         isAdmin={me?.role === "admin"}
         isSuper={isSuperAdmin(me)}
+        viewer={viewer}
         onToggle={() =>
           setCollapsed((c) => {
             localStorage.setItem(COLLAPSE_KEY, c ? "0" : "1");
@@ -346,10 +393,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-28 md:px-6 md:pt-8 md:pb-12 lg:px-8">
+          <InstallBanner />
           {children}
         </main>
       </div>
-      <BottomTabs isSuper={isSuperAdmin(me)} />
+      <BottomTabs isSuper={isSuperAdmin(me)} viewer={viewer} />
     </div>
   );
 }
