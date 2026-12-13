@@ -75,11 +75,38 @@ if (typeof window !== "undefined") {
     emit();
   });
   window.matchMedia("(display-mode: standalone)").addEventListener("change", emit);
+  fillScreenOnFirstLaunch();
 
   if ("serviceWorker" in navigator) {
     const register = () => navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });
+  }
+}
+
+/**
+ * Laptops/desktops: the first time the installed app opens, stretch its window over the
+ * whole screen (minus taskbar / Dock). Done once only: after that the browser reopens the
+ * window at whatever size the user last left it. Phones and tablets are always full screen.
+ */
+const SIZED_KEY = "ldd.window.sized";
+function fillScreenOnFirstLaunch() {
+  try {
+    if (!isStandalone() || platform() === "ios") return;
+    if (!window.matchMedia("(pointer: fine)").matches) return; // touch devices: already full screen
+    if (localStorage.getItem(SIZED_KEY)) return;
+    const s = screen as Screen & { availLeft?: number; availTop?: number };
+    window.moveTo(s.availLeft ?? 0, s.availTop ?? 0);
+    window.resizeTo(s.availWidth, s.availHeight);
+    // Remember only once the window really filled the screen; if the browser ignored the
+    // request, try again on the next launch. Once remembered, the user's own size is kept.
+    setTimeout(() => {
+      if (window.outerWidth >= s.availWidth - 16 && window.outerHeight >= s.availHeight - 16) {
+        localStorage.setItem(SIZED_KEY, "1");
+      }
+    }, 500);
+  } catch {
+    // Some browsers ignore or block resizing; the window keeps its default size.
   }
 }
 
