@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     template: "%s · LDD Database",
   },
   description:
-    "Licence database of the NFVCB Library & Documentation Department.",
+    "Database of the NFVCB Licence & Documentation Department.",
   applicationName: "LDD Database",
   // iOS: open full screen from the Home Screen, with "LDD" under the icon.
   appleWebApp: { capable: true, title: "LDD", statusBarStyle: "default" },

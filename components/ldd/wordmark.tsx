@@ -22,7 +22,7 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <div className="min-w-0 leading-tight">
           <p className="text-[11px] font-extrabold tracking-[0.14em] text-muted-foreground">NFVCB</p>
-          <p className="truncate text-[13px] font-extrabold">Library &amp; Documentation</p>
+          <p className="truncate text-[13px] font-extrabold">Licence &amp; Documentation</p>
         </div>
       )}
     </div>

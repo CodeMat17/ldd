@@ -96,7 +96,7 @@ function BrandPanel() {
             National Film and Video Censors Board
           </p>
           <h1 className="mt-3 max-w-md text-[28px] leading-[1.1] font-extrabold tracking-[-0.02em] md:text-[40px]">
-            Library &amp; Documentation Department
+            Licence &amp; Documentation Department
           </h1>
           <div className="mt-6 h-px w-24 bg-[var(--accent-gold)]" />
           <p className="mt-6 hidden max-w-sm text-[15px] text-white/75 md:block">

@@ -253,7 +253,7 @@ export function VerifyScreen() {
 
       <footer className="border-t">
         <p className="mx-auto max-w-3xl px-4 py-4 text-[12px] text-muted-foreground md:px-6">
-          Library &amp; Documentation Department, NFVCB. Contact the department if a licence shown here does not match
+          Licence &amp; Documentation Department, NFVCB. Contact the department if a licence shown here does not match
           the certificate you were given.
         </p>
       </footer>

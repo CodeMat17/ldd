@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
  *   `beforeinstallprompt` only while the app is NOT installed → `prompt`.
  * - iPhone / iPad and Safari on macOS have no install API → `ios` / `mac-safari`
  *   (we show the manual steps). They cannot tell a browser tab whether the app
- *   was already added, so the banner there is dismissible per session.
+ *   was already added, so dismissing the banner there is permanent.
  * - Anything else (e.g. Firefox desktop) cannot install → `unsupported`.
  *
  * Listeners attach when this module first loads in the browser, so the
@@ -28,6 +28,9 @@ let deferred: BeforeInstallPromptEvent | null = null;
 let justInstalled = false;
 let snapshot: InstallMode = "unsupported";
 const listeners = new Set<() => void>();
+// Declared here, before the start-up code below runs and reads them.
+const INSTALLED_KEY = "ldd.installed";
+const SIZED_KEY = "ldd.window.sized";
 
 function isStandalone() {
   return (
@@ -72,9 +75,11 @@ if (typeof window !== "undefined") {
   window.addEventListener("appinstalled", () => {
     deferred = null;
     justInstalled = true;
+    markInstalled();
     emit();
   });
   window.matchMedia("(display-mode: standalone)").addEventListener("change", emit);
+  if (isStandalone()) markInstalled();
   fillScreenOnFirstLaunch();
 
   if ("serviceWorker" in navigator) {
@@ -85,11 +90,34 @@ if (typeof window !== "undefined") {
 }
 
 /**
+ * Set when the app is installed or opened as the installed app. Chrome / Edge share
+ * localStorage between the installed app and ordinary tabs, so a tab can see it and skip
+ * the install banner. (On iPhone, iPad and Mac Safari the installed app has its own
+ * storage, so tabs there never see it.) The account menu still offers install if the
+ * browser does, so someone who uninstalled can reinstall.
+ */
+function markInstalled() {
+  try {
+    localStorage.setItem(INSTALLED_KEY, "1");
+  } catch {
+    // Storage blocked (private mode etc.): the banner just keeps showing.
+  }
+}
+
+/** True when this browser has seen the app installed (see INSTALLED_KEY). Client only. */
+export function installedOnThisBrowser() {
+  try {
+    return localStorage.getItem(INSTALLED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Laptops/desktops: the first time the installed app opens, stretch its window over the
  * whole screen (minus taskbar / Dock). Done once only: after that the browser reopens the
  * window at whatever size the user last left it. Phones and tablets are always full screen.
  */
-const SIZED_KEY = "ldd.window.sized";
 function fillScreenOnFirstLaunch() {
   try {
     if (!isStandalone() || platform() === "ios") return;

@@ -67,7 +67,7 @@ Always pair colour with **text + icon** (CheckCircle2, Clock, AlertTriangle, XCi
 - Use `dvh` units for full-height screens.
 
 ## 4. Signature details (what makes it premium)
-- **Sign-in:** the brand panel uses deep green with a faint, slowly drifting **film-perforation pattern** (SVG, 4–6% opacity) and a thin gold rule. Wordmark: "NFVCB" small caps, then "Library & Documentation Department" large. The form card is quiet and generous. The time-aware greeting under the heading is optional.
+- **Sign-in:** the brand panel uses deep green with a faint, slowly drifting **film-perforation pattern** (SVG, 4–6% opacity) and a thin gold rule. Wordmark: "NFVCB" small caps, then "Licence & Documentation Department" large. The form card is quiet and generous. The time-aware greeting under the heading is optional.
 - **KPI tiles:** varied, not identical. One hero tile (Compliance rate with a radial gauge) is larger than the rest. Others use a micro sparkline or a mini band bar. Values count up once on first load (600 ms, ease-out).
 - **Licence health bar:** a single full-width segmented bar with labels underneath, the most recognisable element of the dashboard.
 - **Status chips:** small dot + label + days-left ("Due in 23 d"), tinted background, no border.

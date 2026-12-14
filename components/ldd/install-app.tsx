@@ -7,11 +7,16 @@ import { Download, Share, SquarePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EASE } from "@/lib/bands";
-import { canOffer, promptInstall, useInstallMode, type InstallMode } from "@/lib/pwa";
+import { canOffer, installedOnThisBrowser, promptInstall, useInstallMode, type InstallMode } from "@/lib/pwa";
 import { ResponsiveOverlay } from "./responsive-overlay";
 
-/** Dismissal lasts for this browser session only; a new session shows the banner again. */
+/**
+ * Dismissal key. On iPhone, iPad and Mac Safari a tab can never tell that the app is
+ * installed, so dismissing there is permanent (localStorage). Elsewhere it lasts for the
+ * browser session (sessionStorage), since the banner hides by itself once installed.
+ */
 const DISMISS_KEY = "ldd.install.dismissed";
+const dismissForGood = (mode: InstallMode) => mode === "ios" || mode === "mac-safari";
 
 /**
  * Install action shared by the banner and the account menu: opens the browser's
@@ -99,12 +104,22 @@ export function InstallBanner() {
   const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is client-only
-    setDismissed(sessionStorage.getItem(DISMISS_KEY) === "1");
+    let hidden = installedOnThisBrowser();
+    try {
+      hidden ||= sessionStorage.getItem(DISMISS_KEY) === "1" || localStorage.getItem(DISMISS_KEY) === "1";
+    } catch {
+      // Storage blocked: show the banner.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser storage is client-only
+    setDismissed(hidden);
   }, []);
 
   const dismiss = () => {
-    sessionStorage.setItem(DISMISS_KEY, "1");
+    try {
+      (dismissForGood(mode) ? localStorage : sessionStorage).setItem(DISMISS_KEY, "1");
+    } catch {
+      // Storage blocked: hidden until the page reloads.
+    }
     setDismissed(true);
   };
 

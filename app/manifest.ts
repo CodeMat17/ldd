@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "LDD Database",
     short_name: "LDD",
-    description: "Licence database of the NFVCB Library & Documentation Department.",
+    description: "Database of the NFVCB Licence & Documentation Department.",
     start_url: "/",
     scope: "/",
     display: "standalone",
