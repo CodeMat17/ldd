@@ -41,6 +41,21 @@ export const TYPE_CODE: Record<LicenceType, string> = {
   Community: "COM",
 };
 
+/**
+ * The categories that are cinemas: the physical premises where films are shown.
+ * Exhibitor (the business licence) and Distributor are not counted as cinemas.
+ */
+export const CINEMA_CATEGORIES = [
+  "Exhibitor premises",
+  "Sub-urban",
+  "Drive-in cinema",
+  "Viewing centre",
+] as const satisfies readonly Category[];
+
+export function isCinema(category: Category) {
+  return (CINEMA_CATEGORIES as readonly Category[]).includes(category);
+}
+
 /** Licence types offered under each category. An empty list means the category has no types. */
 export const TYPES_BY_CATEGORY: Record<Category, readonly LicenceType[]> = {
   Distributor: ["National", "Regional", "Online"],

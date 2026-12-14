@@ -3,10 +3,12 @@ import { requireUser } from "./lib/auth";
 import {
   BANDS,
   CATEGORIES,
+  CINEMA_CATEGORIES,
   ZONES,
   bandOf,
   daysLeft,
   hasScreens,
+  isCinema,
   isSuperAdmin,
   type Band,
   type Category,
@@ -51,14 +53,36 @@ export const overview = query({
     let premises = 0;
     let premisesWithoutScreens = 0;
 
+    // Cinemas (see CINEMA_CATEGORIES), per category and per state. Counted like "Registered".
+    const cinemasByCategory = Object.fromEntries(CINEMA_CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
+    const cinemasByState = new Map<string, { state: string; zone: Zone; count: number }>();
+    let cinemasTotal = 0;
+
+    // Records missing details staff should fill in. Counted like "Registered".
+    const gaps = { noLicenceNo: 0, noContact: 0, noAddress: 0 };
+    let revoked = 0;
+
     const thisMonth = monthKey(now);
     const expiringByMonth = new Array<number>(MONTHS).fill(0);
 
     for (const l of licences) {
       const band = bandOf(l, now);
-      if (band === null) continue;
+      if (band === null) {
+        revoked++;
+        continue;
+      }
       bands[band]++;
       byCategory[l.category][l.zone]++;
+      if (isCinema(l.category)) {
+        cinemasTotal++;
+        cinemasByCategory[l.category]++;
+        const s = cinemasByState.get(l.state) ?? { state: l.state, zone: l.zone, count: 0 };
+        s.count++;
+        cinemasByState.set(l.state, s);
+      }
+      if (!l.licenceNo) gaps.noLicenceNo++;
+      if (!l.phone?.trim() && !l.email?.trim()) gaps.noContact++;
+      if (!l.address.trim()) gaps.noAddress++;
       if (hasScreens(l.category)) {
         premises++;
         const screens = l.currentScreens ?? l.originalScreens;
@@ -145,6 +169,16 @@ export const overview = query({
           zones: ZONES.map((z) => screensByCategory[category][z]),
         })),
       },
+      cinemas: {
+        total: cinemasTotal,
+        byCategory: CINEMA_CATEGORIES.map((category) => ({ category, count: cinemasByCategory[category] })),
+        /** Every state with at least one cinema, most first. */
+        byState: [...cinemasByState.values()].sort((a, b) => b.count - a.count || a.state.localeCompare(b.state)),
+      },
+      /** Licences missing details. noScreens: cinemas and exhibitors with no screen figures. */
+      gaps: { ...gaps, noScreens: premisesWithoutScreens },
+      /** Revoked licences, left out of every other figure. */
+      revoked,
       attentionCount: bands.due30 + bands.expired,
       latest,
     };

@@ -22,6 +22,7 @@ import { Sparkline } from "./sparkline";
 import { HealthBar, MiniBandBar } from "./health-bar";
 import { MonthlyChart, ZoneChart } from "./charts";
 import { CategoryBreakdown, ScreensBreakdown } from "./breakdown";
+import { CinemasByState, DataGaps } from "./cinemas";
 
 type Overview = NonNullable<ReturnType<typeof useQuery<typeof api.dashboard.overview>>>;
 
@@ -65,7 +66,7 @@ function ComplianceTile({ data }: { data: Overview }) {
       className={cn(
         "flex w-[86vw] max-w-[420px] shrink-0 snap-start items-center gap-5 rounded-xl border bg-card p-4 md:w-auto md:max-w-none md:p-6",
         flash,
-        "md:col-span-3 lg:col-span-2",
+        "md:col-span-4 lg:col-span-2",
       )}
     >
       <Gauge value={data.complianceRate ?? 0} size={136}>
@@ -100,11 +101,18 @@ function ComplianceTile({ data }: { data: Overview }) {
   );
 }
 
+const CINEMA_SHORT: Record<string, string> = {
+  "Exhibitor premises": "Premises",
+  "Sub-urban": "Sub-urban",
+  "Drive-in cinema": "Drive-in",
+  "Viewing centre": "Viewing",
+};
+
 function KpiStrip({ data }: { data: Overview }) {
   const due90 = data.bands.due30 + data.bands.due60 + data.bands.due90;
   const issued12 = data.monthly.reduce((s, m) => s + m.issued, 0);
   return (
-    <div className="edge-fade -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible md:px-0 lg:grid-cols-5">
+    <div className="edge-fade -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:px-0 lg:grid-cols-6">
       <ComplianceTile data={data} />
       <Tile
         className="w-[64vw] max-w-[260px] shrink-0 md:w-auto md:max-w-none"
@@ -114,8 +122,26 @@ function KpiStrip({ data }: { data: Overview }) {
         footer={
           <div className="space-y-2">
             <MiniBandBar bands={data.bands} />
-            <p className="text-[12px] font-semibold text-muted-foreground">Includes pending, excludes revoked</p>
+            <p className="text-[12px] font-semibold text-muted-foreground tabular-nums">
+              Includes pending{data.revoked > 0 ? ` · ${formatNumber(data.revoked)} revoked not counted` : ", excludes revoked"}
+            </p>
           </div>
+        }
+      />
+      <Tile
+        className="w-[64vw] max-w-[260px] shrink-0 md:w-auto md:max-w-none"
+        label="Cinemas"
+        value={data.cinemas.total}
+        flashOn={data.cinemas.total}
+        footer={
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px] font-semibold text-muted-foreground">
+            {data.cinemas.byCategory.map((c) => (
+              <li key={c.category} className="flex justify-between gap-2" title={c.category}>
+                <span className="truncate">{CINEMA_SHORT[c.category] ?? c.category}</span>
+                <span className="font-extrabold text-foreground tabular-nums">{formatNumber(c.count)}</span>
+              </li>
+            ))}
+          </ul>
         }
       />
       <Tile
@@ -219,9 +245,10 @@ function DashboardSkeleton() {
         <Skeleton className="h-3 w-24" />
         <Skeleton className="h-8 w-64" />
       </div>
-      <div className="flex gap-3 overflow-hidden md:grid md:grid-cols-3 lg:grid-cols-5 md:gap-4">
-        <Skeleton className="h-[170px] w-[86vw] shrink-0 rounded-xl md:col-span-3 md:w-auto lg:col-span-2" />
+      <div className="flex gap-3 overflow-hidden md:grid md:grid-cols-4 lg:grid-cols-6 md:gap-4">
+        <Skeleton className="h-[170px] w-[86vw] shrink-0 rounded-xl md:col-span-4 md:w-auto lg:col-span-2" />
         <Skeleton className="h-[170px] w-[64vw] shrink-0 rounded-xl md:w-auto" />
+        <Skeleton className="hidden h-[170px] rounded-xl md:block" />
         <Skeleton className="hidden h-[170px] rounded-xl md:block" />
         <Skeleton className="hidden h-[170px] rounded-xl md:block" />
       </div>
@@ -304,13 +331,30 @@ export function Dashboard() {
       <div className="grid gap-4 md:gap-6 lg:grid-cols-5">
         <Item index={5} className="min-w-0 lg:col-span-3">
           <Panel className="h-full">
+            <SectionHeader eyebrow="Cinemas" title="Cinemas by state" />
+            <div className="mt-4">
+              <CinemasByState rows={data.cinemas.byState} total={data.cinemas.total} />
+            </div>
+          </Panel>
+        </Item>
+        <Item index={6} className="min-w-0 lg:col-span-2">
+          <Panel className="h-full">
+            <SectionHeader eyebrow="Data quality" title="Records missing details" href="/licences" linkLabel="Open register" />
+            <DataGaps gaps={data.gaps} of={data.totalRegistered} />
+          </Panel>
+        </Item>
+      </div>
+
+      <div className="grid gap-4 md:gap-6 lg:grid-cols-5">
+        <Item index={7} className="min-w-0 lg:col-span-3">
+          <Panel className="h-full">
             <SectionHeader eyebrow="Throughput" title="Renewals and new licences" />
             <div className="mt-5">
               <MonthlyChart data={data.monthly} />
             </div>
           </Panel>
         </Item>
-        <Item index={6} className="min-w-0 lg:col-span-2">
+        <Item index={8} className="min-w-0 lg:col-span-2">
           <Panel className="h-full">
             <SectionHeader eyebrow="Coverage" title="Licences by zone" />
             <div className="mt-5">
@@ -321,7 +365,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-4 md:gap-6 lg:grid-cols-5">
-        <Item index={7} className={cn("min-w-0", data.latest ? "lg:col-span-3" : "lg:col-span-5")}>
+        <Item index={9} className={cn("min-w-0", data.latest ? "lg:col-span-3" : "lg:col-span-5")}>
           <Panel className="h-full">
             <SectionHeader
               eyebrow="Next 90 days"
@@ -334,7 +378,7 @@ export function Dashboard() {
         </Item>
         {/* The audit trail: super admins only (the server sends null to everyone else). */}
         {data.latest && (
-          <Item index={8} className="min-w-0 lg:col-span-2">
+          <Item index={10} className="min-w-0 lg:col-span-2">
             <Panel className="h-full">
               <SectionHeader eyebrow="Audit trail" title="Recent activity" href="/activity" />
               <RecentActivity rows={data.latest} />
