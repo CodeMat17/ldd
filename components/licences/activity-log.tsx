@@ -1,10 +1,12 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { History, Lock } from "lucide-react";
+import { usePaginatedQuery } from "convex-helpers/react";
+import { History, Loader2, Lock } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { isSuperAdmin, showLicenceNo } from "@/convex/lib/domain";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader, Stagger, Item } from "@/components/ldd/page";
 import { EmptyState } from "@/components/ldd/empty-state";
@@ -12,6 +14,8 @@ import { ZONE_COLOR } from "@/lib/bands";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ActorLabel } from "@/components/ldd/actor";
+
+const PAGE_SIZE = 50;
 
 const KIND: Record<string, { label: string; cls: string }> = {
   issued: { label: "Issued", cls: "band-bg-valid text-band-valid-fg" },
@@ -52,7 +56,11 @@ export function ActivityLog() {
   const me = useQuery(api.users.me);
   const isSuper = isSuperAdmin(me);
   // The audit trail is for super admins only; the server refuses everyone else.
-  const rows = useQuery(api.licences.activity, isSuper ? { limit: 200 } : "skip");
+  const { results: rows, status, loadMore } = usePaginatedQuery(api.licences.activity, isSuper ? {} : "skip", {
+    initialNumItems: PAGE_SIZE,
+  });
+  const loading = status === "LoadingFirstPage";
+  const hasMore = status === "CanLoadMore" || status === "LoadingMore";
   if (me !== undefined && !isSuper) {
     return (
       <div className="rounded-xl border bg-card">
@@ -70,7 +78,7 @@ export function ActivityLog() {
         />
       </Item>
       <Item index={1}>
-        {rows === undefined ? (
+        {loading ? (
           <div className="space-y-2" aria-busy="true">
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-16 rounded-xl" />
@@ -139,6 +147,14 @@ export function ActivityLog() {
                 </TableBody>
               </Table>
             </div>
+            {hasMore && (
+              <div className="mt-4 flex justify-center">
+                <Button variant="outline" onClick={() => loadMore(PAGE_SIZE)} disabled={status === "LoadingMore"}>
+                  {status === "LoadingMore" && <Loader2 className="animate-spin" />}
+                  {status === "LoadingMore" ? "Loading…" : "Load more"}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </Item>

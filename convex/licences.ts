@@ -822,15 +822,16 @@ export const reinstate = mutation({
 });
 
 /** The audit trail. Super admins only. */
+/** One page of the audit trail, newest first. Read it with `usePaginatedQuery`. */
 export const activity = query({
-  args: { limit: v.optional(v.number()) },
-  handler: async (ctx, { limit }) => {
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
     await requireSuperAdmin(ctx);
-    const rows = await ctx.db
+    const result = await ctx.db
       .query("activity")
       .withIndex("by_at")
       .order("desc")
-      .take(Math.min(limit ?? 100, 500));
-    return await withActorInfo(ctx, rows);
+      .paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 200) });
+    return { ...result, page: await withActorInfo(ctx, result.page) };
   },
 });
