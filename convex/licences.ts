@@ -1,7 +1,9 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
+import { stream } from "convex-helpers/server/stream";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { category, licenceType, zone } from "./schema";
+import schema, { category, licenceType, zone } from "./schema";
 import { actorName, actorOf, requireAdmin, requireEditor, requireSuperAdmin, requireUser, type Actor } from "./lib/auth";
 import { withActorInfo } from "./lib/staffLog";
 import {
@@ -27,7 +29,10 @@ import {
   type RegistrationKey,
 } from "./lib/domain";
 
-const LIST_LIMIT = 400;
+/** Most search results returned. Search is by relevance, so it comes back as one page. */
+const SEARCH_LIMIT = 400;
+/** Most licences one page of the register may scan, so a sparse filter never reads the whole table at once. */
+const PAGE_MAX_ROWS_READ = 2000;
 
 /** The particulars of a business. Everything but the address is optional and can be filled in later. */
 const particulars = {
@@ -126,55 +131,93 @@ type ListArgs = {
   revoked?: boolean;
 };
 
+/** Builds the test for the register filters other than search: zone, category, bands and revoked. */
+function matcher(args: ListArgs, now: number) {
+  const bandSet = args.bands?.length ? new Set<Band>(args.bands) : null;
+  return (d: Doc<"licences">) => {
+    if (args.zone && d.zone !== args.zone) return false;
+    if (args.category && d.category !== args.category) return false;
+    if (d.status === "revoked") return !!args.revoked;
+    if (bandSet) {
+      const band = bandOf(d, now);
+      return band !== null && bandSet.has(band);
+    }
+    return !args.revoked; // "Revoked" alone shows only revoked licences.
+  };
+}
+
+/** Licences matching a search term: an exact licence number, otherwise full-text on the holder, by relevance. */
+async function searchDocs(ctx: QueryCtx, term: string, args: ListArgs, limit: number) {
+  const byNo = await ctx.db
+    .query("licences")
+    .withIndex("by_licenceNo", (q) => q.eq("licenceNo", term.toUpperCase()))
+    .first();
+  if (byNo) return [byNo];
+  return await ctx.db
+    .query("licences")
+    .withSearchIndex("search_holder", (q) => {
+      const s = q.search("holder", term);
+      return args.zone ? s.eq("zone", args.zone) : s;
+    })
+    .take(Math.min(limit, 1000));
+}
+
+/** A stream of licences soonest expiry first, narrowed by zone and category through an index where they are set. */
+function byExpiry(ctx: QueryCtx, args: ListArgs) {
+  const q = stream(ctx.db, schema).query("licences");
+  const { zone, category } = args;
+  if (zone && category) {
+    return q
+      .withIndex("by_zone_category_expiresAt", (r) => r.eq("zone", zone).eq("category", category))
+      .order("asc");
+  }
+  if (zone) return q.withIndex("by_zone_expiresAt", (r) => r.eq("zone", zone)).order("asc");
+  if (category) return q.withIndex("by_category_expiresAt", (r) => r.eq("category", category)).order("asc");
+  return q.withIndex("by_expiresAt").order("asc");
+}
+
 /** The licences matching the register filters, soonest expiry first (search results by relevance). */
 async function filteredRows(ctx: QueryCtx, args: ListArgs, limit: number) {
   const now = Date.now();
   const term = args.search?.trim();
-
-  let docs: Doc<"licences">[];
-  if (term) {
-    // Licence numbers are matched exactly; everything else goes to full-text search.
-    const byNo = await ctx.db
-      .query("licences")
-      .withIndex("by_licenceNo", (q) => q.eq("licenceNo", term.toUpperCase()))
-      .first();
-    docs = byNo
-      ? [byNo]
-      : await ctx.db
-          .query("licences")
-          .withSearchIndex("search_holder", (q) => {
-            const s = q.search("holder", term);
-            return args.zone ? s.eq("zone", args.zone) : s;
-          })
-          .take(Math.min(limit, 1000));
-  } else {
-    docs = await ctx.db.query("licences").withIndex("by_expiresAt").order("asc").collect();
-  }
-
-  const bandSet = args.bands?.length ? new Set<Band>(args.bands) : null;
+  const docs = term
+    ? await searchDocs(ctx, term, args, limit)
+    : await byExpiry(ctx, args).collect();
+  const keep = matcher(args, now);
   const rows = [];
   for (const d of docs) {
-    if (args.zone && d.zone !== args.zone) continue;
-    if (args.category && d.category !== args.category) continue;
-    const row = withBand(d, now);
-    if (d.status === "revoked") {
-      if (!args.revoked) continue;
-    } else if (bandSet) {
-      if (row.band === null || !bandSet.has(row.band)) continue;
-    } else if (args.revoked) {
-      continue; // "Revoked" alone shows only revoked licences.
-    }
-    rows.push(row);
+    if (!keep(d)) continue;
+    rows.push(withBand(d, now));
     if (rows.length >= limit) break;
   }
   return { rows, truncated: rows.length >= limit };
 }
 
+/**
+ * One page of the register, soonest expiry first. Read it with `usePaginatedQuery` from
+ * convex-helpers/react. A search comes back as a single, final page, by relevance.
+ */
 export const list = query({
-  args: listArgs,
-  handler: async (ctx, args) => {
+  args: { ...listArgs, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts, ...args }) => {
     await requireUser(ctx);
-    return await filteredRows(ctx, args, LIST_LIMIT);
+    const now = Date.now();
+    const keep = matcher(args, now);
+
+    const term = args.search?.trim();
+    if (term) {
+      const docs = await searchDocs(ctx, term, args, SEARCH_LIMIT);
+      return {
+        page: docs.filter(keep).map((d) => withBand(d, now)),
+        isDone: true,
+        continueCursor: "",
+      };
+    }
+
+    const result = await byExpiry(ctx, args)
+      .filterWith(async (d) => keep(d))
+      .paginate({ ...paginationOpts, maximumRowsRead: PAGE_MAX_ROWS_READ });
+    return { ...result, page: result.page.map((d) => withBand(d, now)) };
   },
 });
 

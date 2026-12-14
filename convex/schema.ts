@@ -109,6 +109,10 @@ export default defineSchema({
   })
     .index("by_licenceNo", ["licenceNo"])
     .index("by_expiresAt", ["expiresAt"])
+    // The register's zone and category filters, each kept in expiry order.
+    .index("by_zone_expiresAt", ["zone", "expiresAt"])
+    .index("by_category_expiresAt", ["category", "expiresAt"])
+    .index("by_zone_category_expiresAt", ["zone", "category", "expiresAt"])
     .searchIndex("search_holder", {
       searchField: "holder",
       filterFields: ["zone", "status"],

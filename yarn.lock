@@ -3940,7 +3940,7 @@ convert-source-map@^2.0.0:
   resolved "https://registry.yarnpkg.com/convert-source-map/-/convert-source-map-2.0.0.tgz#4b560f649fc4e918dd0ab75cf4961e8bc882d82a"
   integrity sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==
 
-convex-helpers@^0.1.127:
+convex-helpers@^0.1.127, convex-helpers@^0.1.139:
   version "0.1.139"
   resolved "https://registry.yarnpkg.com/convex-helpers/-/convex-helpers-0.1.139.tgz#de16e39cf04d15a8ea95445dc4afa6866cd0f7da"
   integrity sha512-z+5nwqR5l8n8siCTFVC+Wii9RkPRHZJhePu+I0EsKrFeyqjgIr7yT+S/q9df5Bcyg6W1avEjfqtuR3Q+ygg2Jg==

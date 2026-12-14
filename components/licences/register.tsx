@@ -1,8 +1,9 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useQuery } from "convex/react";
-import { ChevronRight, FileSearch, Plus } from "lucide-react";
+import { usePaginatedQuery } from "convex-helpers/react";
+import { ChevronRight, FileSearch, Loader2, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { LicenceRow } from "@/convex/licences";
@@ -21,6 +22,9 @@ import { EMPTY_FILTERS, FilterBar, type Filters } from "./filters";
 import { LicenceDetail } from "./licence-detail";
 import { NewLicence } from "./new-licence";
 import { ExportMenu } from "./export-menu";
+
+/** Licences per page of the register. */
+const PAGE_SIZE = 50;
 
 function ExpiryCell({ row }: { row: LicenceRow }) {
   if (row.status === "pending") return <span className="text-muted-foreground">Awaiting approval</span>;
@@ -144,7 +148,14 @@ export function LicenceRegister({
     bands,
     revoked: !limited && filters.revoked ? true : undefined,
   };
-  const result = useQuery(api.licences.list, args);
+  const { results, status, loadMore } = usePaginatedQuery(api.licences.list, args, { initialNumItems: PAGE_SIZE });
+  // A page can stop early, even empty, when a sparse filter hits the per-page read limit.
+  // Keep going until there is something to show or nothing left.
+  useEffect(() => {
+    if (status === "CanLoadMore" && results.length === 0) loadMore(PAGE_SIZE);
+  }, [status, results.length, loadMore]);
+  const loadingFirst = status === "LoadingFirstPage" || (status === "CanLoadMore" && results.length === 0);
+  const hasMore = status === "CanLoadMore" || status === "LoadingMore";
   const me = useQuery(api.users.me);
   // Read-only viewers never see the way to record a licence.
   const canCreate = allowCreate && me != null && !isViewer(me);
@@ -174,9 +185,9 @@ export function LicenceRegister({
       </Item>
 
       <Item index={2}>
-        {result === undefined ? (
+        {loadingFirst ? (
           <ListSkeleton />
-        ) : result.rows.length === 0 ? (
+        ) : results.length === 0 ? (
           <div className="rounded-xl border bg-card">
             <EmptyState
               icon={FileSearch}
@@ -198,14 +209,13 @@ export function LicenceRegister({
           <>
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-[13px] font-semibold text-muted-foreground tabular-nums">
-                {formatNumber(result.rows.length)}
-                {result.truncated ? "+" : ""} {result.rows.length === 1 ? "licence" : "licences"}
-                {result.truncated && " · refine the filters to see the rest, or export them all"}
+                {hasMore ? "Showing " : ""}
+                {formatNumber(results.length)} {results.length === 1 ? "licence" : "licences"}
               </p>
               {me?.role === "admin" && <ExportMenu args={args} fileStem={`NFVCB ${eyebrow.toLowerCase()}`} />}
             </div>
             <ul className="space-y-2 md:hidden">
-              {result.rows.map((r) => (
+              {results.map((r) => (
                 <MobileCard key={r._id} row={r} onOpen={() => setOpenId(r._id)} />
               ))}
             </ul>
@@ -221,12 +231,20 @@ export function LicenceRegister({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {result.rows.map((r) => (
+                  {results.map((r) => (
                     <DesktopRow key={r._id} row={r} onOpen={() => setOpenId(r._id)} />
                   ))}
                 </TableBody>
               </Table>
             </div>
+            {hasMore && (
+              <div className="mt-4 flex justify-center">
+                <Button variant="outline" onClick={() => loadMore(PAGE_SIZE)} disabled={status === "LoadingMore"}>
+                  {status === "LoadingMore" && <Loader2 className="animate-spin" />}
+                  {status === "LoadingMore" ? "Loading…" : "Load more"}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </Item>
