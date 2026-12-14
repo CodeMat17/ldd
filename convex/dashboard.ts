@@ -1,6 +1,17 @@
 import { query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
-import { BANDS, ZONES, bandOf, daysLeft, isSuperAdmin, type Band, type Zone } from "./lib/domain";
+import {
+  BANDS,
+  CATEGORIES,
+  ZONES,
+  bandOf,
+  daysLeft,
+  hasScreens,
+  isSuperAdmin,
+  type Band,
+  type Category,
+  type Zone,
+} from "./lib/domain";
 
 const MONTHS = 12;
 
@@ -30,6 +41,16 @@ export const overview = query({
       band: Band;
     }[] = [];
 
+    // Licences per category and zone, and the screens in force now (the latest change of
+    // screens, or the declaration). Counted like "Registered": pending included, revoked left out.
+    const zeroByZone = () => Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<Zone, number>;
+    const byCategory = Object.fromEntries(CATEGORIES.map((c) => [c, zeroByZone()])) as Record<Category, Record<Zone, number>>;
+    const screensByCategory = Object.fromEntries(CATEGORIES.map((c) => [c, zeroByZone()])) as Record<Category, Record<Zone, number>>;
+    let screensTotal = 0;
+    let seatsTotal = 0;
+    let premises = 0;
+    let premisesWithoutScreens = 0;
+
     const thisMonth = monthKey(now);
     const expiringByMonth = new Array<number>(MONTHS).fill(0);
 
@@ -37,6 +58,18 @@ export const overview = query({
       const band = bandOf(l, now);
       if (band === null) continue;
       bands[band]++;
+      byCategory[l.category][l.zone]++;
+      if (hasScreens(l.category)) {
+        premises++;
+        const screens = l.currentScreens ?? l.originalScreens;
+        const seats = l.currentScreens !== undefined ? l.currentSeats : l.originalSeats;
+        if (screens === undefined) premisesWithoutScreens++;
+        else {
+          screensByCategory[l.category][l.zone] += screens;
+          screensTotal += screens;
+        }
+        seatsTotal += seats ?? 0;
+      }
       const z = zones[l.zone];
       z.total++;
       if (band === "valid" || band === "due90" || band === "due60") z.current++;
@@ -94,6 +127,24 @@ export const overview = query({
       monthly,
       expiringByMonth,
       upcoming: upcoming.slice(0, 8),
+      /** Licences per category, counts in ZONES order. */
+      categories: CATEGORIES.map((category) => ({
+        category,
+        zones: ZONES.map((z) => byCategory[category][z]),
+      })),
+      screens: {
+        total: screensTotal,
+        seats: seatsTotal,
+        /** Licences of the categories that operate screens. */
+        premises,
+        /** Of those, how many have no screen figures on record. */
+        premisesWithoutScreens,
+        /** Screens per category that operates screens, in ZONES order. */
+        byCategory: CATEGORIES.filter(hasScreens).map((category) => ({
+          category,
+          zones: ZONES.map((z) => screensByCategory[category][z]),
+        })),
+      },
       attentionCount: bands.due30 + bands.expired,
       latest,
     };

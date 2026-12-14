@@ -21,6 +21,7 @@ import { Gauge } from "./gauge";
 import { Sparkline } from "./sparkline";
 import { HealthBar, MiniBandBar } from "./health-bar";
 import { MonthlyChart, ZoneChart } from "./charts";
+import { CategoryBreakdown, ScreensBreakdown } from "./breakdown";
 
 type Overview = NonNullable<ReturnType<typeof useQuery<typeof api.dashboard.overview>>>;
 
@@ -282,8 +283,26 @@ export function Dashboard() {
         </Panel>
       </Item>
 
+      <Item index={3}>
+        <Panel>
+          <SectionHeader eyebrow="Categories" title="Licences by category and zone" href="/licences" linkLabel="Open register" />
+          <div className="mt-5">
+            <CategoryBreakdown rows={data.categories} />
+          </div>
+        </Panel>
+      </Item>
+
+      <Item index={4}>
+        <Panel>
+          <SectionHeader eyebrow="Screens" title="Screens by category and zone" />
+          <div className="mt-5">
+            <ScreensBreakdown screens={data.screens} />
+          </div>
+        </Panel>
+      </Item>
+
       <div className="grid gap-4 md:gap-6 lg:grid-cols-5">
-        <Item index={3} className="min-w-0 lg:col-span-3">
+        <Item index={5} className="min-w-0 lg:col-span-3">
           <Panel className="h-full">
             <SectionHeader eyebrow="Throughput" title="Renewals and new licences" />
             <div className="mt-5">
@@ -291,7 +310,7 @@ export function Dashboard() {
             </div>
           </Panel>
         </Item>
-        <Item index={4} className="min-w-0 lg:col-span-2">
+        <Item index={6} className="min-w-0 lg:col-span-2">
           <Panel className="h-full">
             <SectionHeader eyebrow="Coverage" title="Licences by zone" />
             <div className="mt-5">
@@ -302,7 +321,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-4 md:gap-6 lg:grid-cols-5">
-        <Item index={5} className={cn("min-w-0", data.latest ? "lg:col-span-3" : "lg:col-span-5")}>
+        <Item index={7} className={cn("min-w-0", data.latest ? "lg:col-span-3" : "lg:col-span-5")}>
           <Panel className="h-full">
             <SectionHeader
               eyebrow="Next 90 days"
@@ -315,7 +334,7 @@ export function Dashboard() {
         </Item>
         {/* The audit trail: super admins only (the server sends null to everyone else). */}
         {data.latest && (
-          <Item index={6} className="min-w-0 lg:col-span-2">
+          <Item index={8} className="min-w-0 lg:col-span-2">
             <Panel className="h-full">
               <SectionHeader eyebrow="Audit trail" title="Recent activity" href="/activity" />
               <RecentActivity rows={data.latest} />
